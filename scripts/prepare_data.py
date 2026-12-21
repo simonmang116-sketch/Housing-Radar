@@ -49,7 +49,7 @@ for d in D:
       name=d['name'],osmId=d['id'],einwohner=int(a['ew']),zellen=a['cells'],
       wohnflaecheProKopf=wfv,leerstandsquote=round(a['lsw']/a['lsp'],1) if a['lsp'] else None,
       abweichung=round((wfv-city)/city*100,1) if wfv else None,
-      abdeckung=round(a['wfp']/a['ew']*100) if a['ew'] else 0,
+      abdeckung=round(a['lsp']/a['ew']*100) if a['ew'] else 0,
       flaecheKm2=round(d['g3'].area/1e6,2))))
 json.dump(dict(type='FeatureCollection',features=feats),open('/tmp/d/out/stadtteile.json','w'),ensure_ascii=False)
 json.dump(dict(stadtWohnflaecheProKopf=city,einwohner=int(tot['ew']),zellen=len(cells)),open('/tmp/d/out/summary.json','w'))

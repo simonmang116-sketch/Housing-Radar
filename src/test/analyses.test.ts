@@ -20,7 +20,9 @@ describe.skipIf(city.name !== "Lüneburg")("Ready-made analyses", () => {
     expect(ids).not.toContain("nachverdichtung");
     expect(ids).not.toContain("knapp");
     expect(ids).not.toContain("leerstand-aktivieren");
-    expect(analyses.some((a) => a.de.title === "Nachverdichtung an guter Infrastruktur")).toBe(false);
+    expect(analyses.some((a) => a.de.title === "Nachverdichtung an guter Infrastruktur")).toBe(
+      false,
+    );
     expect(analyses.some((a) => a.de.title === "Wohnraum knapp")).toBe(false);
     expect(analyses.some((a) => a.de.title === "Leerstand an guter Lage")).toBe(false);
   });

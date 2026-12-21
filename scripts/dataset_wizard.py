@@ -35,7 +35,7 @@ APP_FILES = ("stadtteile", "gitter", "blocke", "versorgung", "gebaeude", "summar
 FILE_FLAG = {"districts": "--districts-file", "buildings": "--buildings-file", "nature": "--nsg-file", "flood": "--flood-file",
              "fnp": "--fnp-file", "commercial": "--commercial-file"}
 TOKEN = secrets.token_urlsafe(24)
-APP_URL = "http://localhost:5174"
+APP_URL = "http://localhost:8080"
 
 job = {"state": "idle", "kind": "", "log": [], "result": None, "error": ""}
 lock = threading.Lock()
@@ -284,14 +284,28 @@ small{color:var(--mut)}pre{background:#1f2933;color:#e7edf3;padding:12px;border-
 .msg{padding:10px 12px;border-radius:6px;margin-top:10px}.err{background:#fde9e7;color:var(--bad)}.good{background:#e6f4ec;color:var(--ok)}a{color:var(--pri)}
 main.embed{padding:12px}main.embed h1{display:none}@media(max-width:520px){td:nth-child(3),th:nth-child(3){display:none}}
 </style></head><body><main>
-<h1>Housing Radar datasets</h1><p class="sub">Active city: <b id="active">…</b>. Review what exists for a municipality, approve it and press Proceed.</p>
-<div class="card"><div class="row"><input type="text" id="q" placeholder="Any municipality in Germany, or its 8-digit key" aria-label="Municipality"><button id="find">Search</button></div>
+<h1 data-t>Housing Radar datasets</h1><p class="sub"><span data-t>Active city:</span> <b id="active">…</b>. <span data-t>Review what exists for a municipality, approve it and press Proceed.</span></p>
+<div class="card"><div class="row"><input type="text" id="q" placeholder="Any municipality in Germany, or its 8-digit key" aria-label="Municipality"><button id="find" data-t>Search</button></div>
 <div class="row" id="places" style="margin-top:10px"></div><div class="row" id="saved" style="margin-top:10px"></div></div>
 <div class="card" id="review" hidden><h2 id="city" style="margin:0"></h2><p class="sub" id="cityinfo" style="margin-bottom:8px"></p>
-<table><thead><tr><th>Use</th><th>Dataset</th><th>If left out</th><th>Your file</th></tr></thead><tbody id="rows"></tbody></table>
-<div class="row" style="margin-top:14px"><button id="go">Proceed</button><small>Builds the city, updates the dashboard and checks its structure against Lüneburg.</small></div></div>
+<table><thead><tr><th data-t>Use</th><th data-t>Dataset</th><th data-t>If left out</th><th data-t>Your file</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="row" style="margin-top:14px"><button id="go" data-t>Proceed</button><small data-t>Builds the city, updates the dashboard and checks its structure against Lüneburg.</small></div></div>
 <div class="card" id="progress" hidden><b id="ptitle"></b><div id="pmsg"></div><pre id="log"></pre></div>
 </main><script>
+// German texts by their English original; anything without an entry (such as the build log) stays English.
+const DE={
+"Housing Radar datasets":"Housing-Radar-Datensätze","Active city:":"Aktive Stadt:","Review what exists for a municipality, approve it and press Proceed.":"Prüfe, was es für eine Gemeinde gibt, bestätige die Auswahl und klicke auf „Weiter“.",
+"Any municipality in Germany, or its 8-digit key":"Beliebige Gemeinde in Deutschland oder ihr 8-stelliger Schlüssel","Municipality":"Gemeinde","Search":"Suchen","Use":"Nutzen","Dataset":"Datensatz","If left out":"Wird gebraucht für","Your file":"Eigene Datei","Proceed":"Weiter",
+"Builds the city, updates the dashboard and checks its structure against Lüneburg.":"Baut die Stadt, aktualisiert das Dashboard und prüft den Aufbau anhand von Lüneburg.",
+"Found":"Gefunden","Fallback":"Ersatzquelle","Not found":"Nicht gefunden","Not checked":"Nicht geprüft","Built already:":"Schon gebaut:","Back to original":"Zurück zum Original","Switching city":"Stadt wird gewechselt","municipality key":"Gemeindeschlüssel",
+"Uploading…":"Wird hochgeladen…","Name column:":"Spalte mit dem Namen:","Ready":"Bereit","is live.":"ist aktiv.","structure checks passed.":"Strukturprüfungen bestanden.","Left out:":"Weggelassen:","Loading it…":"Wird geladen…","Open the dashboard":"Dashboard öffnen",
+"Looking for datasets in":"Suche Datensätze für","Searching…":"Suche läuft…","Which one?":"Welche?","No municipality found for":"Keine Gemeinde gefunden für","Check the spelling, or use the 8-digit municipality key.":"Prüfe die Schreibweise oder nutze den 8-stelligen Gemeindeschlüssel.",
+"Choose the column holding the district name.":"Wähle die Spalte mit dem Stadtteilnamen.","Building":"Baue","Still working":"Läuft noch",
+"Enter a municipality":"Gib eine Gemeinde ein","The search service did not answer. Try again in a moment.":"Der Suchdienst antwortet nicht. Versuche es gleich noch einmal.","The build stopped. See the log above.":"Der Bau wurde abgebrochen. Details stehen im Protokoll.",
+"Could not check this municipality. If the log says OpenStreetMap is not answering, try again in a few minutes.":"Diese Gemeinde konnte nicht geprüft werden. Falls laut Protokoll OpenStreetMap nicht antwortet, versuche es in ein paar Minuten noch einmal.",
+"Zensus 2022 (100 m grid)":"Zensus 2022 (100-m-Gitter)","District boundaries":"Stadtteilgrenzen","Amenities and walking network":"Versorgung und Fußwegenetz","Buildings":"Gebäude","Land use":"Landnutzung","Nature and landscape protection":"Natur- und Landschaftsschutz"};
+const DEU=new URLSearchParams(location.search).get("lang")==="de",tr=s=>DEU&&DE[s]||s;
+if(DEU){document.documentElement.lang="de";document.title=tr(document.title);document.querySelectorAll("[data-t]").forEach(e=>e.textContent=tr(e.textContent));const q=document.getElementById("q");q.placeholder=tr(q.placeholder);q.setAttribute("aria-label",tr("Municipality"))}
 const EMBED=new URLSearchParams(location.search).has("embed");if(EMBED)document.querySelector("main").classList.add("embed");
 const T="__TOKEN__",APP="__APP__",H={"X-Token":T,"Content-Type":"application/json"};
 const $=i=>document.getElementById(i);let found=null,files={},dField="";
@@ -299,41 +313,41 @@ const api=(p,b)=>fetch(p,b?{method:"POST",headers:H,body:JSON.stringify(b)}:{hea
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const LABEL={found:"Found",fallback:"Fallback",missing:"Not found",unknown:"Not checked"};
 async function cities(){const r=await api("/api/cities");$("active").textContent=r.active;
- $("saved").innerHTML=r.cities.length?"<small>Built already:</small> "+r.cities.map(c=>`<button class="ghost" data-slug="${esc(c.slug)}">${c.original?"Back to original "+esc(c.name):esc(c.name)}</button>`).join(" "):"";
- document.querySelectorAll("[data-slug]").forEach(b=>b.onclick=async()=>{await api("/api/activate",{slug:b.dataset.slug});watch("Switching city")})}
-function render(d){found=d;files={};dField="";$("review").hidden=false;$("city").textContent=d.name;$("cityinfo").textContent=`${d.state} · municipality key ${d.ags}`;
+ $("saved").innerHTML=r.cities.length?`<small>${tr("Built already:")}</small> `+r.cities.map(c=>`<button class="ghost" data-slug="${esc(c.slug)}">${c.original?tr("Back to original")+" "+esc(c.name):esc(c.name)}</button>`).join(" "):"";
+ document.querySelectorAll("[data-slug]").forEach(b=>b.onclick=async()=>{await api("/api/activate",{slug:b.dataset.slug});watch(tr("Switching city"))})}
+function render(d){found=d;files={};dField="";$("review").hidden=false;$("city").textContent=d.name;$("cityinfo").textContent=`${d.state} · ${tr("municipality key")} ${d.ags}`;
  $("rows").innerHTML=d.datasets.map(x=>`<tr><td><input type="checkbox" data-id="${x.id}" ${x.status!=="missing"||x.required?"checked":""} ${x.required?"disabled":""} aria-label="Use ${esc(x.name)}"></td>
- <td><b>${esc(x.name)}</b> <span class="tag ${x.status}">${LABEL[x.status]}</span><br><small>${esc(x.source)}${x.detail?" · "+esc(x.detail):""}</small></td>
+ <td><b>${esc(tr(x.name))}</b> <span class="tag ${x.status}">${tr(LABEL[x.status])}</span><br><small>${esc(x.source)}${x.detail?" · "+esc(x.detail):""}</small></td>
  <td><small>${esc(x.affects)}</small></td>
  <td>${x.upload?`<input type="file" data-up="${x.id}" aria-label="Upload ${esc(x.name)}"><div id="f-${x.id}"></div>`:""}</td></tr>`).join("");
  document.querySelectorAll("[data-up]").forEach(i=>i.onchange=()=>upload(i))}
-async function upload(i){const f=i.files[0];if(!f)return;const id=i.dataset.up,o=$("f-"+id);o.innerHTML="<small>Uploading…</small>";
+async function upload(i){const f=i.files[0];if(!f)return;const id=i.dataset.up,o=$("f-"+id);o.innerHTML=`<small>${tr("Uploading…")}</small>`;
  const data=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result.split(",")[1]);x.readAsDataURL(f)});
- const r=await api("/api/upload",{layer:id,filename:f.name,data});if(r.error){o.innerHTML=`<small style="color:var(--bad)">${esc(r.error)}</small>`;return}
+ const r=await api("/api/upload",{layer:id,filename:f.name,data});if(r.error){o.innerHTML=`<small style="color:var(--bad)">${esc(tr(r.error))}</small>`;return}
  files[id]=r.path;const box=document.querySelector(`[data-id=${id}]`);if(box)box.checked=true;
- if(id==="districts"){o.innerHTML=`<small>Name column:</small> <select id="dfield">${r.fields.map(n=>`<option>${esc(n)}</option>`).join("")}</select>`;dField=r.fields[0]||"";$("dfield").onchange=e=>dField=e.target.value}
- else o.innerHTML="<small>Ready</small>"}
+ if(id==="districts"){o.innerHTML=`<small>${tr("Name column:")}</small> <select id="dfield">${r.fields.map(n=>`<option>${esc(n)}</option>`).join("")}</select>`;dField=r.fields[0]||"";$("dfield").onchange=e=>dField=e.target.value}
+ else o.innerHTML=`<small>${tr("Ready")}</small>`}
 async function watch(title){$("progress").hidden=false;$("ptitle").textContent=title;$("progress").scrollIntoView({behavior:"smooth",block:"start"});$("pmsg").innerHTML="";$("find").disabled=$("go").disabled=true;
  for(;;){await new Promise(r=>setTimeout(r,1200));const j=await api("/api/job");$("log").textContent=j.log.join("\n");$("log").scrollTop=1e6;
   if(j.state==="running")continue;$("find").disabled=$("go").disabled=false;
-  if(j.state==="error"){$("pmsg").innerHTML=`<div class="msg err">${esc(j.error)}</div>`;break}
+  if(j.state==="error"){$("pmsg").innerHTML=`<div class="msg err">${esc(tr(j.error))}</div>`;break}
   if(j.kind==="discover"){$("progress").hidden=true;render(j.result);break}
   const skipped=j.result.manifest?Object.entries(j.result.manifest.layers).filter(([,v])=>["missing","skipped"].includes(v.tier)).map(([k])=>k):[];
-  $("pmsg").innerHTML=`<div class="msg good"><b>${esc(j.result.name)}</b> is live. ${j.result.checks} structure checks passed.${skipped.length?" Left out: "+esc(skipped.join(", "))+".":""} ${EMBED?"Loading it…":`<a href="${APP}" target="_blank" rel="noreferrer">Open the dashboard</a>`}</div>`;
+  $("pmsg").innerHTML=`<div class="msg good"><b>${esc(j.result.name)}</b> ${tr("is live.")} ${j.result.checks} ${tr("structure checks passed.")}${skipped.length?" "+tr("Left out:")+" "+esc(skipped.join(", "))+".":""} ${EMBED?tr("Loading it…"):`<a href="${APP}" target="_blank" rel="noreferrer">${tr("Open the dashboard")}</a>`}</div>`;
   $("review").hidden=true;cities();if(EMBED)setTimeout(()=>parent.postMessage("city-installed","*"),1500);break}}
-async function pick(id,name){$("places").innerHTML="";$("review").hidden=true;const r=await api("/api/discover",{query:String(id)});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(r.error)}</div>`;return}watch("Looking for datasets in "+name)}
-$("find").onclick=async()=>{const q=$("q").value.trim();if(!q)return;$("review").hidden=true;$("places").innerHTML="<small>Searching…</small>";
- const r=await api("/api/search",{query:q});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(r.error)}</div>`;return}
- if(!r.places.length){$("places").innerHTML=`<div class="msg err">No municipality found for "${esc(q)}". Check the spelling, or use the 8-digit municipality key.</div>`;return}
+async function pick(id,name){$("places").innerHTML="";$("review").hidden=true;const r=await api("/api/discover",{query:String(id)});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(tr(r.error))}</div>`;return}watch(tr("Looking for datasets in")+" "+name)}
+$("find").onclick=async()=>{const q=$("q").value.trim();if(!q)return;$("review").hidden=true;$("places").innerHTML=`<small>${tr("Searching…")}</small>`;
+ const r=await api("/api/search",{query:q});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(tr(r.error))}</div>`;return}
+ if(!r.places.length){$("places").innerHTML=`<div class="msg err">${tr("No municipality found for")} "${esc(q)}". ${tr("Check the spelling, or use the 8-digit municipality key.")}</div>`;return}
  if(r.places.length===1){pick(r.places[0].osmId,r.places[0].name);return}
- $("places").innerHTML="<small>Which one?</small> "+r.places.map((p,i)=>`<button class="ghost" data-i="${i}">${esc(p.name)} <small>${esc(p.area)}</small></button>`).join(" ");
+ $("places").innerHTML=`<small>${tr("Which one?")}</small> `+r.places.map((p,i)=>`<button class="ghost" data-i="${i}">${esc(p.name)} <small>${esc(p.area)}</small></button>`).join(" ");
  document.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const p=r.places[+b.dataset.i];pick(p.osmId,p.name)})};
 $("q").onkeydown=e=>{if(e.key==="Enter")$("find").click()};
 $("go").onclick=async()=>{const skip=[...document.querySelectorAll("[data-id]")].filter(b=>!b.checked&&!b.disabled).map(b=>b.dataset.id);
- if(files.districts&&!dField){alert("Choose the column holding the district name.");return}
- await api("/api/build",{ags:found.ags,name:found.name,skip,files,districtField:dField});watch("Building "+found.name)};
+ if(files.districts&&!dField){alert(tr("Choose the column holding the district name."));return}
+ await api("/api/build",{ags:found.ags,name:found.name,skip,files,districtField:dField});watch(tr("Building")+" "+found.name)};
 cities();
-api("/api/job").then(j=>{if(j.state==="running")watch("Still working")});
+api("/api/job").then(j=>{if(j.state==="running")watch(tr("Still working"))});
 </script></body></html>"""
 
 

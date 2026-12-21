@@ -2,7 +2,22 @@ import { city } from "@/lib/radar";
 import { describe, expect, it } from "vitest";
 import { evaluate, futureBlocks, type FutureBlock } from "@/lib/future";
 
-const base: FutureBlock = { id: "X|1|1", d: "Bockelsberg", ew: 100, living: 45, vac: 8, cover: 6, freeHa: 10, fnpHa: 0, resHa: 0, farmPct: 0, rg: null, exclPct: 0, excl: {}, g: { type: "Point", coordinates: [0, 0] } };
+const base: FutureBlock = {
+  id: "X|1|1",
+  d: "Bockelsberg",
+  ew: 100,
+  living: 45,
+  vac: 8,
+  cover: 6,
+  freeHa: 10,
+  fnpHa: 0,
+  resHa: 0,
+  farmPct: 0,
+  rg: null,
+  exclPct: 0,
+  excl: {},
+  g: { type: "Point", coordinates: [0, 0] },
+};
 const t = { living: 50, vacancy: 11, coverage: 10, onlyPlanned: false };
 
 describe.skipIf(city.name !== "Lüneburg")("future development screen", () => {
@@ -24,7 +39,9 @@ describe.skipIf(city.name !== "Lüneburg")("future development screen", () => {
   });
   it("loosening the sliders never removes a matching block", () => {
     const n = (x: typeof t) => futureBlocks.filter((b) => evaluate(b, x).pass).length;
-    expect(n({ living: 60, vacancy: 15, coverage: 20, onlyPlanned: false })).toBeGreaterThanOrEqual(n(t));
+    expect(n({ living: 60, vacancy: 15, coverage: 20, onlyPlanned: false })).toBeGreaterThanOrEqual(
+      n(t),
+    );
   });
 });
 
@@ -38,20 +55,47 @@ describe.skipIf(city.name !== "Lüneburg")("land-use plan filter", () => {
   });
 });
 
-import { edgeBlocks, edgeSuggestions } from "@/lib/future";
+import { edgeBlocks, edgeSuggestions, isEstimated, tilesOutsideCity } from "@/lib/future";
 describe("city-edge suggestions", () => {
   const T = { living: 50, vacancy: 11, coverage: 10, onlyPlanned: false };
   // 3x3 tiles: only the centre tile is surrounded on all sides
-  const grid = [0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => ({ ...base, id: `D|${x}|${y}`, d: x === 0 ? "West" : "Rest" })));
-  it("treats only tiles with a missing neighbour as edge", () => {
-    const e = edgeBlocks(grid);
+  const grid = [0, 1, 2].flatMap((x) =>
+    [0, 1, 2].map((y) => ({ ...base, id: `D|${x}|${y}`, d: x === 0 ? "West" : "Rest" })),
+  );
+  const inGrid = (ix: number, iy: number) => ix >= 0 && ix <= 2 && iy >= 0 && iy <= 2;
+  const OUT = tilesOutsideCity(grid, inGrid);
+  it("does not take an unbuilt gap inside the city for the city edge", () => {
+    // 5x5 city whose centre tile has no residents and therefore no block
+    const five = (x: number, y: number) => x >= 0 && x <= 4 && y >= 0 && y <= 4;
+    const ring = [0, 1, 2, 3, 4].flatMap((x) =>
+      [0, 1, 2, 3, 4]
+        .filter((y) => !(x === 2 && y === 2))
+        .map((y) => ({ ...base, id: `D|${x}|${y}` })),
+    );
+    const e = edgeBlocks(ring, tilesOutsideCity(ring, five));
+    expect(e.has("D|2|1")).toBe(false);
+    expect(e.size).toBe(16);
+  });
+  it("treats only tiles next to the outside as edge", () => {
+    const e = edgeBlocks(grid, OUT);
     expect(e.has("D|1|1")).toBe(false);
     expect(e.size).toBe(8);
   });
   it("never suggests an inner block and ranks districts by suitable ha", () => {
-    const r = edgeSuggestions(grid, T);
+    const r = edgeSuggestions(grid, T, edgeBlocks(grid, OUT));
     expect(r.flatMap((s) => s.blockIds)).not.toContain("D|1|1");
     expect(r[0]!.district).toBe("Rest"); // 5 edge tiles vs 3
     expect(r[0]!.ha).toBe(50);
+  });
+});
+
+describe.skipIf(city.name !== "Lüneburg")("Lüneburg city edge and estimates", () => {
+  it("does not count Kreideberg's inner block as city edge", () => {
+    expect(edgeBlocks(futureBlocks).has("Kreideberg|11|36")).toBe(false);
+  });
+  it("flags every default hit that borrows a district value", () => {
+    const hits = futureBlocks.map((b) => evaluate(b, t)).filter((e) => e.pass);
+    expect(hits.length).toBe(10);
+    expect(hits.filter(isEstimated).length).toBe(10);
   });
 });

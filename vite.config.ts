@@ -14,10 +14,20 @@ function datasetTool() {
     name: "local-dataset-tool",
     apply: "serve" as const,
     configureServer(server: { httpServer?: { once(e: string, f: () => void): void } | null }) {
-      if (process.env["LOVABLE_SANDBOX"] || process.env["DEV_SERVER__PROJECT_PATH"] || !existsSync("scripts/dataset_wizard.py")) return;
+      if (
+        process.env["LOVABLE_SANDBOX"] ||
+        process.env["DEV_SERVER__PROJECT_PATH"] ||
+        !existsSync("scripts/dataset_wizard.py")
+      )
+        return;
       const start = (cmd: string, fallback?: string) => {
-        const p: ChildProcess = spawn(cmd, ["scripts/dataset_wizard.py"], { stdio: "ignore", windowsHide: true });
-        p.on("error", () => { if (fallback) start(fallback); });
+        const p: ChildProcess = spawn(cmd, ["scripts/dataset_wizard.py"], {
+          stdio: "ignore",
+          windowsHide: true,
+        });
+        p.on("error", () => {
+          if (fallback) start(fallback);
+        });
         server.httpServer?.once("close", () => p.kill());
       };
       start("python", "python3");
@@ -34,5 +44,9 @@ export default defineConfig({
   },
   // Pre-bundle the slider up front so the preview never re-optimizes it mid-session
   // (that produced a second React copy and a blank screen).
-  vite: { optimizeDeps: { include: ["@radix-ui/react-slider", "@radix-ui/react-dialog"] } },
+  vite: {
+    // Reachable from this computer only; Lovable's own sandbox still needs the open address.
+    server: process.env["LOVABLE_SANDBOX"] ? {} : { host: "127.0.0.1" },
+    optimizeDeps: { include: ["@radix-ui/react-slider", "@radix-ui/react-dialog"] },
+  },
 });

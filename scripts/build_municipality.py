@@ -887,7 +887,7 @@ def make_districts(D, agg, reach, bstats):
             "name": d["name"], "osmId": d["id"], "einwohner": int(a["ew"]), "zellen": a["n"],
             "wohnflaecheProKopf": wfv, "leerstandsquote": r(a["l"]),
             "abweichung": round((wfv - city) / city * 100, 1) if wfv and city else None,
-            "abdeckung": round(a["w"][1] / a["ew"] * 100) if a["ew"] else 0,
+            "abdeckung": round(a["l"][1] / a["ew"] * 100) if a["ew"] else 0,
             "flaecheKm2": round(d["g3"].area / 1e6, 2),
             "gebaeude": b["gebaeude"], "bebautAnteil": b["bebautAnteil"], "wohnGrundflaecheM2": b["wohnGrundflaecheM2"],
             "anteil65": r(a["o"]), "abdeckung65": round(a["o"][1] / a["ew"] * 100) if a["ew"] else 0,
@@ -1330,6 +1330,7 @@ def run():
         "officialBuildings": prov["buildings"][0] == "official",
         "breaks": make_breaks(blocks, feats),
         "thresholds": make_thresholds(blocks),
+        "officialVacancy": None,  # enter {"rate": %, "url": source} by hand from the state statistics office
         "features": {k: prov.get(k, ("missing",))[0] not in ("missing", "skipped") for k in ("amenities", "buildings", "landuse", "nature", "flood", "fnp", "commercial")}
         | {"coverage": bool(building_els), "fnp": not fnp.is_empty, "commercial": bool(gewerbe)},
         "sources": source_rows(prov), "limits": limits(prov, bool(gewerbe)), "steps": steps(len(cells), len(blocks)),

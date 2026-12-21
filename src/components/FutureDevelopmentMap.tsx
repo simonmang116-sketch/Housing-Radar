@@ -1,6 +1,14 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import "leaflet/dist/leaflet.css";
-import { evaluate, futureBlocks, type Check, type ExclKey, type Thresholds } from "@/lib/future";
+import {
+  evaluate,
+  isEstimated,
+  futureBlocks,
+  type Check,
+  type ExclKey,
+  type Thresholds,
+} from "@/lib/future";
+import { setTooltip } from "@/lib/map-tooltip";
 import { city, features } from "@/lib/radar";
 
 const EXCL_LABEL: Record<ExclKey, { de: string; en: string }> = {
@@ -24,7 +32,42 @@ function line(c: Check, label: string, unit: string, cond: string, en: boolean) 
   return `${mark} ${label}: ${num(c.value, en)} ${unit} <span style="opacity:.7">(${cond})</span>${note}`;
 }
 
-export function FutureDevelopmentMap({ lang, t, focus }: { lang: "de" | "en"; t: Thresholds; focus: Set<string> }) {
+const HATCH_ID = "estimated-hatch";
+
+/** Adds the stripe pattern for blocks that pass only with an estimated value to the map's SVG. */
+function addHatch(svg: SVGSVGElement | null) {
+  if (!svg) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const make = (tag: string, attrs: Record<string, string>) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const pattern = make("pattern", {
+    id: HATCH_ID,
+    width: "6",
+    height: "6",
+    patternUnits: "userSpaceOnUse",
+    patternTransform: "rotate(45)",
+  });
+  pattern.append(
+    make("rect", { width: "6", height: "6", fill: "#dcfce7" }),
+    make("rect", { width: "3", height: "6", fill: "#16a34a" }),
+  );
+  const defs = make("defs", {});
+  defs.append(pattern);
+  svg.prepend(defs);
+}
+
+export function FutureDevelopmentMap({
+  lang,
+  t,
+  focus,
+}: {
+  lang: "de" | "en";
+  t: Thresholds;
+  focus: Set<string>;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const layerRef = useRef<import("leaflet").GeoJSON | null>(null);
   const tRef = useRef(t);
@@ -38,32 +81,50 @@ export function FutureDevelopmentMap({ lang, t, focus }: { lang: "de" | "en"; t:
     if (!layer) return;
     const th = tRef.current;
     layer.eachLayer((l) => {
-      const b = (l as import("leaflet").Layer & { feature: GeoJSON.Feature }).feature.properties as { idx: number };
+      const b = (l as import("leaflet").Layer & { feature: GeoJSON.Feature }).feature
+        .properties as { idx: number };
       const blk = futureBlocks[b.idx];
       if (!blk) return;
       const e = evaluate(blk, th);
       const inFocus = fRef.current instanceof Set && fRef.current.has(blk.id);
+      const green = isEstimated(e) ? `url(#${HATCH_ID})` : undefined;
       const path = l as import("leaflet").Path;
-      path.setStyle(e.pass
-        ? inFocus
-          ? { color: "#b91c1c", weight: 3, fillColor: "#16a34a", fillOpacity: 0.75 }
-          : { color: "#14532d", weight: 1.5, fillColor: "#22c55e", fillOpacity: 0.4 }
-        : inFocus
-          ? { color: "#b91c1c", weight: 2.5, fillColor: "#fca5a5", fillOpacity: 0.35 }
-          : { color: "#64748b", weight: 0.5, fillColor: "#94a3b8", fillOpacity: 0.08 });
+      path.setStyle(
+        e.pass
+          ? inFocus
+            ? { color: "#b91c1c", weight: 3, fillColor: green ?? "#16a34a", fillOpacity: 0.75 }
+            : { color: "#14532d", weight: 1.5, fillColor: green ?? "#22c55e", fillOpacity: 0.55 }
+          : inFocus
+            ? { color: "#b91c1c", weight: 2.5, fillColor: "#fca5a5", fillOpacity: 0.35 }
+            : { color: "#64748b", weight: 0.5, fillColor: "#94a3b8", fillOpacity: 0.08 },
+      );
       if (inFocus) path.bringToFront();
-      const excl = Object.entries(blk.excl).map(([k, v]) => `${EXCL_LABEL[k as ExclKey][lang]} ${v} %`).join(", ");
+      const excl = Object.entries(blk.excl)
+        .map(([k, v]) => `${EXCL_LABEL[k as ExclKey][lang]} ${v} %`)
+        .join(", ");
       const html = [
-        `<b>${blk.d}</b> · ${e.pass ? (en ? "matches all conditions" : "erfüllt alle Bedingungen") : (en ? "does not match" : "erfüllt nicht alle")}`,
-        line(e.living, en ? "Living space" : "Wohnfläche", en ? "m²/resident" : "m²/Einw.", `< ${th.living}`, en),
+        `<b>${blk.d}</b> · ${e.pass ? (en ? "matches all conditions" : "erfüllt alle Bedingungen") : en ? "does not match" : "erfüllt nicht alle"}`,
+        line(
+          e.living,
+          en ? "Living space" : "Wohnfläche",
+          en ? "m²/resident" : "m²/Einw.",
+          `< ${th.living}`,
+          en,
+        ),
         line(e.vacancy, en ? "Vacancy" : "Leerstand", "%", `≤ ${th.vacancy}`, en),
-        features.coverage ? line(e.coverage, en ? "Building coverage" : "Bebauung", "%", `≤ ${th.coverage}`, en) : "",
+        features.coverage
+          ? line(e.coverage, en ? "Building coverage" : "Bebauung", "%", `≤ ${th.coverage}`, en)
+          : "",
         `${en ? "Remaining area" : "Verbleibende Fläche"}: ${num(blk.freeHa, en)} ha`,
-        features.fnp ? `${en ? "Land-use plan (FNP) housing/mixed land" : "Im Flächennutzungsplan Wohn-/Mischbaufläche"}: ${num(blk.fnpHa, en)} ha${blk.resHa ? ` · ${en ? "still unbuilt" : "davon noch unbebaut"}: ${num(blk.resHa, en)} ha` : ""}` : "",
+        features.fnp
+          ? `${en ? "Land-use plan (FNP) housing/mixed land" : "Im Flächennutzungsplan Wohn-/Mischbaufläche"}: ${num(blk.fnpHa, en)} ha${blk.resHa ? ` · ${en ? "still unbuilt" : "davon noch unbebaut"}: ${num(blk.resHa, en)} ha` : ""}`
+          : "",
         blk.farmPct ? `${en ? "Farmland share" : "Anteil Acker"}: ${blk.farmPct} %` : "",
         excl ? `${en ? "Excluded" : "Abgezogen"}: ${excl}` : "",
-      ].filter(Boolean).join("<br>");
-      l.unbindTooltip().bindTooltip(html, { sticky: true });
+      ]
+        .filter(Boolean)
+        .join("<br>");
+      setTooltip(l, html, { sticky: true });
     });
   };
 
@@ -80,16 +141,37 @@ export function FutureDevelopmentMap({ lang, t, focus }: { lang: "de" | "en"; t:
       }).addTo(map);
       const fc = {
         type: "FeatureCollection",
-        features: futureBlocks.flatMap((b, idx) => (b.g ? [{ type: "Feature", geometry: b.g, properties: { idx } }] : [])),
+        features: futureBlocks.flatMap((b, idx) =>
+          b.g ? [{ type: "Feature", geometry: b.g, properties: { idx } }] : [],
+        ),
       };
       layerRef.current = L.geoJSON(fc as never).addTo(map);
-      const rfc = { type: "FeatureCollection", features: futureBlocks.flatMap((b) => (b.rg ? [{ type: "Feature", geometry: b.rg, properties: {} }] : [])) };
-      L.geoJSON(rfc as never, { interactive: false, style: { color: "#1d4ed8", weight: 1.5, dashArray: "4 3", fillColor: "#3b82f6", fillOpacity: 0.45 } }).addTo(map);
+      addHatch(map.getPanes().overlayPane.querySelector("svg"));
+      const rfc = {
+        type: "FeatureCollection",
+        features: futureBlocks.flatMap((b) =>
+          b.rg ? [{ type: "Feature", geometry: b.rg, properties: {} }] : [],
+        ),
+      };
+      L.geoJSON(rfc as never, {
+        interactive: false,
+        style: {
+          color: "#1d4ed8",
+          weight: 1.5,
+          dashArray: "4 3",
+          fillColor: "#3b82f6",
+          fillOpacity: 0.45,
+        },
+      }).addTo(map);
       const bb = layerRef.current.getBounds();
       if (bb.isValid()) map.fitBounds(bb, { padding: [10, 10] }); // a place can have no land left after exclusions
       restyle();
     });
-    return () => { cancelled = true; map?.remove(); layerRef.current = null; };
+    return () => {
+      cancelled = true;
+      map?.remove();
+      layerRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -104,28 +186,66 @@ export function FutureDevelopmentMap({ lang, t, focus }: { lang: "de" | "en"; t:
       en: "Meets all conditions · suggested edge area",
       onlyWithFocus: true,
     },
-    { swatch: { background: "rgba(34,197,94,.4)", border: "1px solid #14532d" }, de: "Erfüllt alle Bedingungen", en: "Meets all conditions" },
+    {
+      swatch: { background: "rgba(34,197,94,.4)", border: "1px solid #14532d" },
+      de: "Erfüllt alle Bedingungen",
+      en: "Meets all conditions",
+    },
+    {
+      swatch: {
+        background: "repeating-linear-gradient(45deg,#16a34a 0 2px,#dcfce7 2px 4px)",
+        border: "1px solid #14532d",
+      },
+      de: "Schraffiert: Wert aus dem Stadtteil geschätzt",
+      en: "Hatched: value estimated from the district",
+    },
     {
       swatch: { background: "rgba(252,165,165,.35)", border: "2px solid #b91c1c" },
       de: "Empfohlener Randbereich · erfüllt nicht alle Bedingungen",
       en: "Suggested edge area · does not meet all conditions",
       onlyWithFocus: true,
     },
-    ...(features.fnp ? [{ swatch: { background: "rgba(59,130,246,.45)", border: "1px dashed #1d4ed8" }, de: "Wohnbaufläche im Flächennutzungsplan, noch unbebaut", en: "Housing land in the land-use plan, still unbuilt" }] : []),
-    { swatch: { background: "rgba(148,163,184,.08)", border: "1px solid #64748b" }, de: "Erfüllt die Bedingungen nicht", en: "Does not meet the conditions" },
+    ...(features.fnp
+      ? [
+          {
+            swatch: { background: "rgba(59,130,246,.45)", border: "1px dashed #1d4ed8" },
+            de: "Wohnbaufläche im Flächennutzungsplan, noch unbebaut",
+            en: "Housing land in the land-use plan, still unbuilt",
+          },
+        ]
+      : []),
+    {
+      swatch: { background: "rgba(148,163,184,.08)", border: "1px solid #64748b" },
+      de: "Erfüllt die Bedingungen nicht",
+      en: "Does not meet the conditions",
+    },
   ];
 
   return (
     <div className="relative">
-      <div ref={el} className="h-[460px] w-full rounded-md" aria-label={en ? "Future development screening map" : "Karte zur Prüfung möglicher Entwicklungsflächen"} />
-      <div className="pointer-events-none absolute bottom-2 left-2 z-[500] max-w-[70%] rounded-sm border bg-card/95 px-2 py-1.5 text-[11px] leading-tight">
+      <div
+        ref={el}
+        className="h-[460px] w-full rounded-md"
+        aria-label={
+          en
+            ? "Future development screening map"
+            : "Karte zur Prüfung möglicher Entwicklungsflächen"
+        }
+      />
+      <div className="border-t bg-card/95 px-2 py-1.5 text-[11px] leading-tight md:pointer-events-none md:absolute md:bottom-2 md:left-2 md:z-[500] md:max-w-[70%] md:rounded-sm md:border">
         <p className="font-semibold">{en ? "Legend" : "Legende"}</p>
-        {legend.filter((x) => !x.onlyWithFocus || hasFocus).map((x) => (
-          <p key={x.de} className="mt-1 flex items-center gap-1.5">
-            <span aria-hidden className="inline-block h-3 w-4 shrink-0 rounded-[2px]" style={x.swatch} />
-            <span>{en ? x.en : x.de}</span>
-          </p>
-        ))}
+        {legend
+          .filter((x) => !x.onlyWithFocus || hasFocus)
+          .map((x) => (
+            <p key={x.de} className="mt-1 flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="inline-block h-3 w-4 shrink-0 rounded-[2px]"
+                style={x.swatch}
+              />
+              <span>{en ? x.en : x.de}</span>
+            </p>
+          ))}
       </div>
     </div>
   );
