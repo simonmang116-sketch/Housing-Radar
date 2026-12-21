@@ -84,6 +84,7 @@ export const t = {
     vacancyOfficial: (official: string, app: string) =>
       `Amtlich stehen in der ganzen Stadt ${official} der Wohnungen leer (Zensus 2022). Die Werte hier ergeben im Schnitt ${app}, vermutlich weil Quadrate mit wenig oder keinem Leerstand meist keinen Wert haben. Lies sie als groben Hinweis, nicht als tatsächliche Quote.`,
     vacancySource: "Amtliche Tabelle",
+    dataNotes: (n: number) => (n === 1 ? "1 Hinweis zu den Daten" : `${n} Hinweise zu den Daten`),
     analysisNotHere: (title: string) =>
       `Die Analyse „${title}“ trifft auf diesen Stadtteil nicht zu, oder es fehlen dafür belastbare Daten.`,
     allMetUncertain: "alle erfüllt, Leerstand aber unsicher",
@@ -154,6 +155,7 @@ export const t = {
     vacancyOfficial: (official: string, app: string) =>
       `Officially ${official} of dwellings in the whole city are vacant (Census 2022). The values here average ${app}, probably because squares with little or no vacancy mostly have no published value. Read them as a rough hint, not as the actual rate.`,
     vacancySource: "Official table",
+    dataNotes: (n: number) => (n === 1 ? "1 note on the data" : `${n} notes on the data`),
     analysisNotHere: (title: string) =>
       `The analysis “${title}” does not apply to this district, or reliable data for it is missing.`,
     allMetUncertain: "all met, but vacancy uncertain",

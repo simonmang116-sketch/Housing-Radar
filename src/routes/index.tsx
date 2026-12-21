@@ -218,6 +218,7 @@ function Index() {
   const max = single ? Math.max(...districts.map((d) => value(d, single) ?? 0)) : 1;
   const hint = single ? (en ? indicators[single].hintEn : indicators[single].hint) : null;
   const loc = en ? "en-GB" : "de-DE";
+  const dataNotes = city.checks?.[lang] ?? [];
   const vacancyNote =
     city.officialVacancy && appVacancyAvg != null ? (
       <>
@@ -240,6 +241,19 @@ function Index() {
         <div className="mb-5 max-w-3xl">
           <h1 className="text-4xl font-bold uppercase leading-none sm:text-5xl">{tx.title}</h1>
         </div>
+
+        {dataNotes.length > 0 && (
+          <details className="mb-3 rounded-md border bg-card p-3 text-sm">
+            <summary className="cursor-pointer font-semibold">
+              {tx.dataNotes(dataNotes.length)}
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+              {dataNotes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </details>
+        )}
 
         <section className="mb-3">
           <p className="kicker mb-1.5">{tx.analyses}</p>

@@ -4,7 +4,7 @@
 to the exact format the app reads, and checks the result.
 
 ```bash
-pip install numpy pandas scipy shapely pyproj geopandas pyogrio openpyxl
+python -m pip install -r scripts/requirements.txt
 python scripts/build_municipality.py --name "Celle"
 ```
 
@@ -34,14 +34,14 @@ It is not part of the deployed app.
 
 The census is the one dataset the dashboard cannot work without. Without any other dataset the
 analyses, custom layers, map with legends, district metrics, recommendations, future development
-plans, outward growth suggestions and the Sources page all stay.
+plans and the Sources page all stay.
 
 | Missing dataset | What disappears |
 |---|---|
 | Amenities | Amenities layer, its analysis, the amenity points and metric |
 | Buildings | Density and residents-per-building layers and metrics, coverage slider |
-| Land use | Forest, cemetery, allotment, car park and park exclusions (areas are overstated, and the page says so) |
-| Nature, flood | That exclusion (areas are overstated, and the page says so) |
+| Land use | Forest, cemetery, allotment, car park and park exclusions and the outward growth suggestion (areas are overstated, and the page says so) |
+| Nature, flood | That exclusion and the outward growth suggestion (areas are overstated, and the page says so) |
 | Land-use plan | Planned-land filter, legend entry and map overlay |
 | Commercial vacancy | Commercial layer and its analysis |
 
@@ -53,6 +53,25 @@ npx vitest run src/test/city-contract.test.ts
 
 This holds the installed city to Lüneburg's structure: file layouts, legends, analyses, district
 panel, recommendations, future development, outward growth and the Sources page.
+
+This only looks at the structure. Whether the numbers make sense is a separate check, see below.
+
+## Plausibility notes
+
+After every build the script compares the result with the official census figures for the whole
+municipality and lists what stands out. The notes never stop a build. They appear in the log, in
+`manifest.json`, in the dataset tool and at the top of the dashboard ("Hinweise zu den Daten").
+
+| Note | When |
+|---|---|
+| Residents | The app's count differs from the official one by more than 5 % |
+| Vacancy | The app's average is more than 1.5 times the official rate, or less than two thirds of it |
+| Uncertain vacancy | Under 20 % of a district's residents live in a cell with a vacancy value |
+| Districts | Only one area, or approximate boundaries |
+| Datasets | A dataset is missing or was skipped |
+
+The limits are our own choice and sit above `plausibility()` in `build_municipality.py`.
+Test them with `python scripts/test_builder.py`.
 
 Use `--ags` (8-digit municipality key) when a name is ambiguous, e.g. `--ags 03351006`.
 A first run downloads about 120 MB of census data. Later runs reuse `~/.cache/housing-radar/`.
@@ -90,8 +109,11 @@ Your own files can be GeoJSON, Shapefile, GeoPackage or a zip of those.
   use the state's legal zones with `--flood-file`.
 - **The partner text** in the "Wohnen für Hilfe" idea (Leuphana in Lüneburg) is empty for other cities.
   Set `partnerDe` and `partnerEn` in `stadt.json` to name a local university.
-- **The official vacancy rate** is empty for other cities. The grid overstates vacancy, so enter the city's
-  census rate in `stadt.json` as `"officialVacancy": {"rate": 3.52, "url": "https://..."}` to show it for comparison.
+- **The official vacancy rate** is loaded from the census table for municipalities (Destatis, about 21 MB,
+  downloaded once) and shown next to the app's higher average. If the download fails, the comparison is
+  left out and a note says so.
+- **Outward growth** is only suggested when land use, protected areas and flood areas are all available.
+  Otherwise the page says which of them is missing.
 
 ## Licences
 

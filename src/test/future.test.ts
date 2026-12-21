@@ -55,7 +55,13 @@ describe.skipIf(city.name !== "Lüneburg")("land-use plan filter", () => {
   });
 });
 
-import { edgeBlocks, edgeSuggestions, isEstimated, tilesOutsideCity } from "@/lib/future";
+import {
+  edgeBlocks,
+  edgeSuggestions,
+  isEstimated,
+  missingExclusions,
+  tilesOutsideCity,
+} from "@/lib/future";
 describe("city-edge suggestions", () => {
   const T = { living: 50, vacancy: 11, coverage: 10, onlyPlanned: false };
   // 3x3 tiles: only the centre tile is surrounded on all sides
@@ -89,9 +95,22 @@ describe("city-edge suggestions", () => {
   });
 });
 
+describe("missing exclusion layers", () => {
+  it("are named, so that no outward growth is recommended without them", () => {
+    expect(missingExclusions({ landuse: true, nature: true, flood: true })).toEqual([]);
+    expect(missingExclusions({ landuse: false, nature: true, flood: false })).toEqual([
+      "landuse",
+      "flood",
+    ]);
+  });
+});
+
 describe.skipIf(city.name !== "Lüneburg")("Lüneburg city edge and estimates", () => {
   it("does not count Kreideberg's inner block as city edge", () => {
     expect(edgeBlocks(futureBlocks).has("Kreideberg|11|36")).toBe(false);
+  });
+  it("has all exclusion layers", () => {
+    expect(missingExclusions()).toEqual([]);
   });
   it("flags every default hit that borrows a district value", () => {
     const hits = futureBlocks.map((b) => evaluate(b, t)).filter((e) => e.pass);

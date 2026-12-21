@@ -156,6 +156,16 @@ export function edgeBlocks(blocks: FutureBlock[], outside = tilesOutsideCity(blo
 
 const cityEdge = edgeBlocks(futureBlocks);
 
+const EXCLUSION_LAYERS = ["landuse", "nature", "flood"] as const;
+export type ExclusionLayer = (typeof EXCLUSION_LAYERS)[number];
+
+/**
+ * Exclusion layers this city lacks. Without them a forest, a protected area or a flood plain can pass as
+ * suitable land, so the app must not recommend a direction for growth.
+ */
+export const missingExclusions = (f: Record<ExclusionLayer, boolean> = features) =>
+  EXCLUSION_LAYERS.filter((k) => !f[k]);
+
 export type EdgeSuggestion = { district: string; ha: number; blockIds: string[] };
 
 /** Areas below this size (in ha) are too small to recommend as a direction for growth. */

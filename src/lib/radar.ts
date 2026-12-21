@@ -31,6 +31,8 @@ export type CityConfig = {
   thresholds: { living?: number; vacancy?: number };
   /** Official city-wide housing vacancy rate in %, shown next to the grid-based values; null when none was entered. */
   officialVacancy: { rate: number; url: string } | null;
+  /** What the builder found implausible or missing. Absent for the original Lüneburg data. */
+  checks?: { de: string[]; en: string[] };
   features: Record<FeatureKey, boolean>;
   sources: Source[] | null;
   limits: { de: string[]; en: string[] } | null;

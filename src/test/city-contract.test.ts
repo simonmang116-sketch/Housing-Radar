@@ -158,6 +158,18 @@ describe(`district panel and recommendations of ${city.name}`, () => {
   });
 });
 
+describe(`data notes of ${city.name}`, () => {
+  it("has a usable official vacancy rate or none", () => {
+    if (!city.officialVacancy) return;
+    expect(city.officialVacancy.rate).toBeGreaterThanOrEqual(0);
+    expect(city.officialVacancy.rate).toBeLessThanOrEqual(100);
+    expect(city.officialVacancy.url).toMatch(/^https:/);
+  });
+  it("gives every note in both languages", () => {
+    expect(city.checks?.de.length).toBe(city.checks?.en.length);
+  });
+});
+
 describe(`future development of ${city.name}`, () => {
   it("has blocks in the Lüneburg format", () => {
     expect(futureBlocks.length).toBeGreaterThan(0);
