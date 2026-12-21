@@ -1,6 +1,14 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import "leaflet/dist/leaflet.css";
-import { evaluate, futureBlocks, type Check, type ExclKey, type Thresholds } from "@/lib/future";
+import {
+  evaluate,
+  isEstimated,
+  futureBlocks,
+  type Check,
+  type ExclKey,
+  type Thresholds,
+} from "@/lib/future";
+import { setTooltip } from "@/lib/map-tooltip";
 import { city, features } from "@/lib/radar";
 
 const EXCL_LABEL: Record<ExclKey, { de: string; en: string }> = {
@@ -22,6 +30,33 @@ function line(c: Check, label: string, unit: string, cond: string, en: boolean) 
   const mark = c.ok == null ? "?" : c.ok ? "✔" : "✘";
   const note = c.fromDistrict ? (en ? " (district value)" : " (Stadtteilwert)") : "";
   return `${mark} ${label}: ${num(c.value, en)} ${unit} <span style="opacity:.7">(${cond})</span>${note}`;
+}
+
+const HATCH_ID = "estimated-hatch";
+
+/** Adds the stripe pattern for blocks that pass only with an estimated value to the map's SVG. */
+function addHatch(svg: SVGSVGElement | null) {
+  if (!svg) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const make = (tag: string, attrs: Record<string, string>) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const pattern = make("pattern", {
+    id: HATCH_ID,
+    width: "6",
+    height: "6",
+    patternUnits: "userSpaceOnUse",
+    patternTransform: "rotate(45)",
+  });
+  pattern.append(
+    make("rect", { width: "6", height: "6", fill: "#dcfce7" }),
+    make("rect", { width: "3", height: "6", fill: "#16a34a" }),
+  );
+  const defs = make("defs", {});
+  defs.append(pattern);
+  svg.prepend(defs);
 }
 
 export function FutureDevelopmentMap({
@@ -52,12 +87,13 @@ export function FutureDevelopmentMap({
       if (!blk) return;
       const e = evaluate(blk, th);
       const inFocus = fRef.current instanceof Set && fRef.current.has(blk.id);
+      const green = isEstimated(e) ? `url(#${HATCH_ID})` : undefined;
       const path = l as import("leaflet").Path;
       path.setStyle(
         e.pass
           ? inFocus
-            ? { color: "#b91c1c", weight: 3, fillColor: "#16a34a", fillOpacity: 0.75 }
-            : { color: "#14532d", weight: 1.5, fillColor: "#22c55e", fillOpacity: 0.4 }
+            ? { color: "#b91c1c", weight: 3, fillColor: green ?? "#16a34a", fillOpacity: 0.75 }
+            : { color: "#14532d", weight: 1.5, fillColor: green ?? "#22c55e", fillOpacity: 0.55 }
           : inFocus
             ? { color: "#b91c1c", weight: 2.5, fillColor: "#fca5a5", fillOpacity: 0.35 }
             : { color: "#64748b", weight: 0.5, fillColor: "#94a3b8", fillOpacity: 0.08 },
@@ -88,7 +124,7 @@ export function FutureDevelopmentMap({
       ]
         .filter(Boolean)
         .join("<br>");
-      l.unbindTooltip().bindTooltip(html, { sticky: true });
+      setTooltip(l, html, { sticky: true });
     });
   };
 
@@ -110,6 +146,7 @@ export function FutureDevelopmentMap({
         ),
       };
       layerRef.current = L.geoJSON(fc as never).addTo(map);
+      addHatch(map.getPanes().overlayPane.querySelector("svg"));
       const rfc = {
         type: "FeatureCollection",
         features: futureBlocks.flatMap((b) =>
@@ -155,6 +192,14 @@ export function FutureDevelopmentMap({
       en: "Meets all conditions",
     },
     {
+      swatch: {
+        background: "repeating-linear-gradient(45deg,#16a34a 0 2px,#dcfce7 2px 4px)",
+        border: "1px solid #14532d",
+      },
+      de: "Schraffiert: Wert aus dem Stadtteil geschätzt",
+      en: "Hatched: value estimated from the district",
+    },
+    {
       swatch: { background: "rgba(252,165,165,.35)", border: "2px solid #b91c1c" },
       de: "Empfohlener Randbereich · erfüllt nicht alle Bedingungen",
       en: "Suggested edge area · does not meet all conditions",
@@ -187,7 +232,7 @@ export function FutureDevelopmentMap({
             : "Karte zur Prüfung möglicher Entwicklungsflächen"
         }
       />
-      <div className="pointer-events-none absolute bottom-2 left-2 z-[500] max-w-[70%] rounded-sm border bg-card/95 px-2 py-1.5 text-[11px] leading-tight">
+      <div className="border-t bg-card/95 px-2 py-1.5 text-[11px] leading-tight md:pointer-events-none md:absolute md:bottom-2 md:left-2 md:z-[500] md:max-w-[70%] md:rounded-sm md:border">
         <p className="font-semibold">{en ? "Legend" : "Legende"}</p>
         {legend
           .filter((x) => !x.onlyWithFocus || hasFocus)

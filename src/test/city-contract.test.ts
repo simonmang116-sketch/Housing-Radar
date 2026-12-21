@@ -90,6 +90,18 @@ describe(`data files of ${city.name}`, () => {
   });
 });
 
+describe(`vacancy coverage of ${city.name}`, () => {
+  it("states the share of residents in squares with a published vacancy value", () => {
+    for (const d of districts) {
+      const own = cells.filter((c) => c[9] === d.name && c[2]);
+      const all = own.reduce((s, c) => s + c[2]!, 0);
+      const known = own.filter((c) => c[4] != null).reduce((s, c) => s + c[2]!, 0);
+      const share = all ? (known / all) * 100 : 0;
+      expect(Math.abs(d.abdeckung - share), d.name).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
 describe(`map and legends of ${city.name}`, () => {
   it("opens on a real district inside the data", () => {
     expect(districts.some((d) => d.name === city.defaultDistrict)).toBe(true);

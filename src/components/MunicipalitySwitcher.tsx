@@ -69,7 +69,7 @@ export function MunicipalitySwitcher({ className }: { className?: string }) {
         </DialogHeader>
         {running ? (
           <iframe
-            src={`${TOOL}/?embed=1`}
+            src={`${TOOL}/?embed=1&lang=${lang}`}
             title={en ? "Municipality search" : "Gemeindesuche"}
             className="min-h-0 w-full flex-1 rounded-md border"
           />

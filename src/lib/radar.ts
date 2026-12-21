@@ -29,6 +29,8 @@ export type CityConfig = {
   officialBuildings: boolean;
   breaks: Partial<Record<string, number[]>>;
   thresholds: { living?: number; vacancy?: number };
+  /** Official city-wide housing vacancy rate in %, shown next to the grid-based values; null when none was entered. */
+  officialVacancy: { rate: number; url: string } | null;
   features: Record<FeatureKey, boolean>;
   sources: Source[] | null;
   limits: { de: string[]; en: string[] } | null;
@@ -115,6 +117,24 @@ export const districts: District[] = geo.features.map((f) => ({
 }));
 
 export const districtByName = new Map(districts.map((d) => [d.name, d]));
+
+/** Below this share of residents (in %) living in squares with a published vacancy value, the rate counts as uncertain. */
+export const MIN_VACANCY_COVERAGE = 20;
+/** True when a district's vacancy rate rests on enough residents to base measures on it. */
+export const vacancyReliable = (d: Pick<District, "leerstandsquote" | "abdeckung">) =>
+  d.leerstandsquote != null && d.abdeckung >= MIN_VACANCY_COVERAGE;
+
+/** Resident-weighted city mean of the district vacancy rates, as the app shows them. */
+export const appVacancyAvg = (() => {
+  let s = 0,
+    w = 0;
+  for (const d of districts)
+    if (d.leerstandsquote != null) {
+      s += d.leerstandsquote * d.einwohner;
+      w += d.einwohner;
+    }
+  return w ? s / w : null;
+})();
 
 let loc = "de-DE";
 /** Switches number formatting between German and English. */
@@ -215,13 +235,13 @@ export const indicators: Record<
     label: "Gewerbeleerstand",
     labelEn: "Commercial vacancy",
     hintEn:
-      "Vacant or soon-to-be-vacant shops and commercial units within 250 m (LeAn extract, Altstadt shopping streets only – no data elsewhere).",
+      "Vacant or soon-to-be-vacant shops and commercial units nearby: within 250 m of a 100 m square, or 400 m of the centre of a 500 m block (LeAn extract, Altstadt shopping streets only – no data elsewhere).",
     unit: "Obj.",
     breaks: [0.5, 0.9, 1, 3],
     decimals: 0,
     gridSource: true,
     legend: ["0", "", "", "1–2", "≥ 3"],
-    hint: "Leerstehende oder bald leerstehende Läden und Gewerbeflächen im Umkreis von 250 m (LeAn-Auszug, nur Altstadt-Einkaufsstraßen – anderswo keine Angabe).",
+    hint: "Leerstehende oder bald leerstehende Läden und Gewerbeflächen in der Nähe: 250 m um ein 100-m-Quadrat, 400 m um die Mitte eines 500-m-Blocks (LeAn-Auszug, nur Altstadt-Einkaufsstraßen – anderswo keine Angabe).",
   },
   bebautAnteil: {
     label: "Bebauungsdichte",
@@ -437,8 +457,8 @@ export function thresholdText(cond: Condition, en = false): string {
   if (cond.ind === "gewerbeLeerstand")
     return cond.dir === "high"
       ? en
-        ? "≥ 1 unit within 250 m"
-        : "≥ 1 Objekt im Umkreis von 250 m"
+        ? "≥ 1 unit nearby"
+        : "≥ 1 Objekt in der Nähe"
       : en
         ? "none nearby"
         : "keins in der Nähe";
@@ -534,6 +554,25 @@ export const analyses = allAnalyses.filter((a) =>
   a.conditions.every((c) => indicatorAvailable(c.ind)),
 );
 
+/** Share of residents (in %) that must live in matching blocks, so a handful of people cannot trigger advice for a whole district. */
+export const MIN_ANALYSIS_SHARE = 10;
+
+/**
+ * True when a ready-made analysis really applies to a district: blocks meeting every condition hold at
+ * least MIN_ANALYSIS_SHARE % of its residents, and an analysis built on vacancy also needs a reliable
+ * district vacancy rate.
+ */
+export function analysisApplies(a: Analysis, d: District): boolean {
+  if (a.conditions.some((c) => c.ind === "leerstandsquote") && !vacancyReliable(d)) return false;
+  const hit = blocks
+    .filter(
+      (b) =>
+        b[10] === d.name && a.conditions.every((c) => meets(blockValueOf(b, c.ind), c) === true),
+    )
+    .reduce((s, b) => s + b[1], 0);
+  return hit > 0 && hit >= (d.einwohner * MIN_ANALYSIS_SHARE) / 100;
+}
+
 function num(x: number, decimals: number) {
   return x.toLocaleString(loc, { minimumFractionDigits: 0, maximumFractionDigits: decimals });
 }
@@ -564,13 +603,16 @@ export function fmtAuto(x: number | null | undefined) {
   return x == null ? "–" : x.toLocaleString(loc, { maximumFractionDigits: 1 });
 }
 
+/** From this many % below the city average, living space counts as scarce, in the short text and in the measures. */
+export const SCARCE_PCT = 7;
+
 export function verdict(d: District, lang: "de" | "en" = "de"): string {
   if (lang === "en") {
     if (d.wohnflaecheProKopf == null) return "Not enough data.";
     const a = d.abweichung ?? 0;
     if (a >= 10)
       return `Comparatively few people live on a lot of space here: ${a.toFixed(0)} % more per person than the ${city.name} average. A starting point for advice on home swaps, conversions or granny flats.`;
-    if (a <= -7)
+    if (a <= -SCARCE_PCT)
       return `Living space is scarce here: ${Math.abs(a).toFixed(0)} % less space per person than average. New housing or densification nearby would relieve pressure.`;
     return `Living space per person is close to the ${city.name} average.`;
   }
@@ -578,7 +620,7 @@ export function verdict(d: District, lang: "de" | "en" = "de"): string {
   const a = d.abweichung ?? 0;
   if (a >= 10)
     return `Hier leben vergleichsweise wenige Menschen auf viel Wohnfläche: ${a.toFixed(0)} % mehr pro Kopf als im ${city.avgDe}. Ansatzpunkt für Beratung zu Wohnungstausch, Umbau oder Einliegerwohnungen.`;
-  if (a <= -7)
+  if (a <= -SCARCE_PCT)
     return `Hier ist Wohnraum knapp: ${Math.abs(a).toFixed(0)} % weniger Fläche pro Kopf als im Schnitt. Neubau oder Verdichtung in der Umgebung würde hier entlasten.`;
   return `Die Wohnfläche pro Kopf liegt nahe am ${city.avgLongDe}.`;
 }
@@ -641,6 +683,21 @@ const builtInSources: Source[] = [
     licence: "Datenlizenz Deutschland – Namensnennung 2.0",
     status: "Stichtag 15.05.2022",
     url: "https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Zensus2022/_publikationen.html",
+  },
+  {
+    en: {
+      name: "Census 2022 – Official vacancy rate for the city",
+      content: "3.52 % of dwellings in Lüneburg are vacant (1,491 dwellings); shown for comparison",
+      level: "Whole city",
+      status: "Reference date 15 May 2022",
+    },
+    name: "Zensus 2022 – Amtliche Leerstandsquote der Stadt",
+    publisher: "Statistische Ämter des Bundes und der Länder",
+    content: "3,52 % der Wohnungen in Lüneburg stehen leer (1.491 Wohnungen); dient dem Vergleich",
+    level: "Gesamte Stadt",
+    licence: "Vervielfältigung mit Quellenangabe gestattet",
+    status: "Stichtag 15.05.2022",
+    url: "https://www.statistik.niedersachsen.de/zensus2022/zensus-2022-in-niedersachsen-tabellen-233269.html",
   },
   {
     en: {

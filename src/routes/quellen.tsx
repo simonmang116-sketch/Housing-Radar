@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SiteHeader } from "@/components/SiteHeader";
 import { city, sources } from "@/lib/radar";
-import { useLang } from "@/lib/i18n";
+import { useDocumentTitle, useLang } from "@/lib/i18n";
 
 export const Route = createFileRoute("/quellen")({
   head: () => ({
@@ -45,7 +45,8 @@ const stepsDe = [
 
 const limitsDe = [
   "Datenstand: Der Zensus stammt von Mai 2022, neuerer Wohnungsbau fehlt.",
-  "Leerstandslücken: Nur 86 von 245 Blöcken haben einen eigenen Leerstandswert; sie decken 74 % der Einwohner ab. Die übrigen nutzen den Stadtteilwert.",
+  "Leerstandslücken: Nur 209 von 1.897 Quadraten haben einen Leerstandswert, dort leben 21 % der Einwohner. Sie verteilen sich auf 86 von 245 Blöcken; die übrigen Blöcke nutzen den Stadtteilwert.",
+  "Leerstandshöhe: Amtlich stehen 3,5 % der Wohnungen leer, die Werte der App ergeben im Schnitt 11,4 %. Vermutlich fehlen vor allem Quadrate mit wenig oder keinem Leerstand. Stadtteile unter 20 % Datenabdeckung sind als unsicher markiert und lösen keine Leerstandsmaßnahmen aus.",
   "Gewerbeleerstand: Die Daten umfassen nur 55 Objekte in Altstadt-Einkaufsstraßen. Anderswo heißt das „keine Angabe“, nicht „kein Leerstand“.",
   "Stadtteilgrenzen: Sie stammen aus OpenStreetMap und sind nicht amtlich.",
   "Bebauungsdichte: Sie berücksichtigt keine Geschosse und enthält Garagen, ist also nur ein erster Anhaltspunkt für mögliche Bauflächen.",
@@ -73,7 +74,8 @@ const stepsEn = [
 
 const limitsEn = [
   "Data age: the census is from May 2022, so newer housing is missing.",
-  "Vacancy gaps: only 86 of 245 blocks have their own vacancy value, though they cover 74 % of residents. The others use the district value.",
+  "Vacancy gaps: only 209 of 1,897 squares have a vacancy value, covering 21 % of residents. They fall into 86 of 245 blocks; the other blocks use the district value.",
+  "Vacancy level: officially 3.5 % of dwellings are vacant, while the app's values average 11.4 %. Probably mostly squares with little or no vacancy are missing. Districts below 20 % data coverage are marked as uncertain and trigger no vacancy measures.",
   "Commercial vacancy: the data covers just 55 units in Altstadt shopping streets, so elsewhere it means “no data”, not “no vacancy”.",
   "District boundaries: they come from OpenStreetMap and aren't official.",
   "Building density: it ignores storeys and includes garages, so it's only a first indication of where building could go.",
@@ -83,6 +85,7 @@ const limitsEn = [
 function Quellen() {
   const [lang] = useLang();
   const en = lang === "en";
+  useDocumentTitle(`${en ? "Data & Methods" : "Daten & Methodik"} – Housing Radar ${city.name}`);
   const steps = city.steps?.[en ? "en" : "de"] ?? (en ? stepsEn : stepsDe);
   const limits = city.limits?.[en ? "en" : "de"] ?? (en ? limitsEn : limitsDe);
   return (

@@ -1,13 +1,15 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { RadarMap, type AmenityKey } from "@/components/RadarMap";
 import { SiteHeader } from "@/components/SiteHeader";
 import { FutureDevelopmentPlans } from "@/components/FutureDevelopmentPlans";
-import { useLang, t } from "@/lib/i18n";
+import { useDocumentTitle, useLang, t } from "@/lib/i18n";
 import { MetricInfo, type MetricKey } from "@/components/MetricInfo";
 import { recommend, type Profile } from "@/lib/recommendations";
 import {
   analyses,
+  analysisApplies,
+  appVacancyAvg,
   city,
   features,
   indicatorAvailable,
@@ -22,13 +24,23 @@ import {
   scaleClass,
   value,
   verdict,
+  type Analysis,
   type Condition,
   type Dir,
   type Indicator,
   setAmenitySelection,
+  vacancyReliable,
 } from "@/lib/radar";
 
+type Search = { stadtteil?: string | undefined; analyse?: string | undefined };
+
 export const Route = createFileRoute("/")({
+  // District and analysis live in the address, so a view survives a reload and can be shared as a link.
+  validateSearch: (s: Record<string, unknown>): Search => ({
+    // Unknown names are set to undefined explicitly, otherwise the router keeps the raw value.
+    stadtteil: districts.find((d) => d.name === s["stadtteil"])?.name,
+    analyse: analyses.find((a) => a.id === s["analyse"])?.id,
+  }),
   head: () => ({
     meta: [
       { title: `Housing Radar ${city.name} – Wo ist Wohnraum knapp oder ungenutzt?` },
@@ -66,12 +78,15 @@ const layerOrder: Indicator[] = [
   "bebautAnteil",
   "einwohnerJeGebaeude",
 ].filter((k) => indicatorAvailable(k as Indicator)) as Indicator[];
-function weighted(k: keyof Profile & keyof (typeof districts)[number]) {
+function weighted(
+  k: keyof Profile & keyof (typeof districts)[number],
+  include: (d: (typeof districts)[number]) => boolean = () => true,
+) {
   let s = 0,
     w = 0;
   for (const d of districts) {
     const v = d[k] as number | null;
-    if (v != null) {
+    if (v != null && include(d)) {
       s += v * d.einwohner;
       w += d.einwohner;
     }
@@ -80,7 +95,8 @@ function weighted(k: keyof Profile & keyof (typeof districts)[number]) {
 }
 const toProfile = (d: (typeof districts)[number]): Profile => ({
   wohnflaecheProKopf: d.wohnflaecheProKopf,
-  leerstandsquote: d.leerstandsquote,
+  // An uncertain vacancy rate must not trigger measures.
+  leerstandsquote: vacancyReliable(d) ? d.leerstandsquote : null,
   anteilAelter: d.anteil65,
   efhAnteil: d.efhAnteil,
   raeumeProKopf: d.raeumeProKopf,
@@ -90,7 +106,7 @@ const toProfile = (d: (typeof districts)[number]): Profile => ({
 });
 const cityRefOf = (): Profile => ({
   wohnflaecheProKopf: weighted("wohnflaecheProKopf"),
-  leerstandsquote: weighted("leerstandsquote"),
+  leerstandsquote: weighted("leerstandsquote", vacancyReliable),
   efhAnteil: weighted("efhAnteil"),
   raeumeProKopf: weighted("raeumeProKopf"),
   versorgung: weighted("versorgung"),
@@ -105,6 +121,15 @@ const cityRefOf = (): Profile => ({
     return w ? s / w : null;
   })(),
 });
+
+const NO_POINTS: Record<AmenityKey, boolean> = {
+  shop: false,
+  doc: false,
+  pt: false,
+  bakery: false,
+};
+const ALL_POINTS: Record<AmenityKey, boolean> = { shop: true, doc: true, pt: true, bakery: true };
+const usesAmenities = (a: Analysis) => a.conditions.some((c) => c.ind === "versorgung");
 
 const defaultDir: Record<Indicator, Dir> = {
   wohnflaecheProKopf: "high",
@@ -122,16 +147,30 @@ function Index() {
   const [lang] = useLang();
   const tx = t[lang];
   const en = lang === "en";
-  const [conditions, setConditions] = useState<Condition[]>([]);
-  const [analysisId, setAnalysisId] = useState<string | null>(null);
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/" });
+  const initial = analyses.find((a) => a.id === search.analyse);
+  const [conditions, setConditions] = useState<Condition[]>(initial?.conditions ?? []);
+  const [analysisId, setAnalysisId] = useState<string | null>(initial?.id ?? null);
   const [showGrid, setShowGrid] = useState(true);
-  const [amenities, setAmenities] = useState<Record<AmenityKey, boolean>>({
-    shop: false,
-    doc: false,
-    pt: false,
-    bakery: false,
-  });
-  const [selected, setSelected] = useState<string | null>(city.defaultDistrict);
+  const [amenities, setAmenities] = useState<Record<AmenityKey, boolean>>(
+    initial && usesAmenities(initial) ? ALL_POINTS : NO_POINTS,
+  );
+  const [selected, setSelected] = useState<string | null>(search.stadtteil ?? city.defaultDistrict);
+
+  useEffect(() => {
+    void navigate({
+      search: {
+        ...(selected && selected !== city.defaultDistrict ? { stadtteil: selected } : {}),
+        ...(analysisId ? { analyse: analysisId } : {}),
+      },
+      replace: true,
+      resetScroll: false,
+    });
+  }, [selected, analysisId, navigate]);
+  useDocumentTitle(
+    `Housing Radar ${city.name} – ${en ? "Where is housing scarce or unused?" : "Wo ist Wohnraum knapp oder ungenutzt?"}`,
+  );
 
   const L = (k: Indicator) => (en ? indicators[k].labelEn : indicators[k].label);
   const unit = (k: Indicator) =>
@@ -153,20 +192,21 @@ function Index() {
   }
   function setDir(k: Indicator, dir: Dir) {
     setAnalysisId(null);
-    setConditions((cs) => cs.map((c) => (c.ind === k ? { ind: k, dir } : c)));
+    setConditions((cs) => cs.map((c) => (c.ind === k ? { ...c, dir } : c)));
   }
   function pick(id: string) {
     if (id === analysisId) return clear();
     const a = analyses.find((x) => x.id === id)!;
     setAnalysisId(id);
     setConditions(a.conditions);
-    if (a.conditions.some((c) => c.ind === "versorgung"))
-      setAmenities({ shop: true, doc: true, pt: true, bakery: true });
+    if (usesAmenities(a)) setAmenities(ALL_POINTS);
+    else if (analysis && usesAmenities(analysis)) setAmenities(NO_POINTS);
   }
 
   function clear() {
     setAnalysisId(null);
     setConditions([]);
+    setAmenities(NO_POINTS);
   }
 
   setAmenitySelection(amenities); // re-score before render so map, card and ranking agree
@@ -178,6 +218,20 @@ function Index() {
   const max = single ? Math.max(...districts.map((d) => value(d, single) ?? 0)) : 1;
   const hint = single ? (en ? indicators[single].hintEn : indicators[single].hint) : null;
   const loc = en ? "en-GB" : "de-DE";
+  const vacancyNote =
+    city.officialVacancy && appVacancyAvg != null ? (
+      <>
+        {tx.vacancyOfficial(`${fmt1(city.officialVacancy.rate)} %`, `${fmt1(appVacancyAvg)} %`)}{" "}
+        <a
+          href={city.officialVacancy.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-primary underline underline-offset-2"
+        >
+          {tx.vacancySource}
+        </a>
+      </>
+    ) : null;
 
   return (
     <div className="min-h-screen">
@@ -244,10 +298,10 @@ function Index() {
                         className="bg-card px-1.5 py-1.5 text-sm outline-none"
                       >
                         <option value="high">
-                          {tx.high} ({thresholdText({ ind: k, dir: "high" }, en)})
+                          {tx.high} ({thresholdText({ ...c, dir: "high" }, en)})
                         </option>
                         <option value="low">
-                          {tx.low} ({thresholdText({ ind: k, dir: "low" }, en)})
+                          {tx.low} ({thresholdText({ ...c, dir: "low" }, en)})
                         </option>
                       </select>
                     )}
@@ -313,18 +367,23 @@ function Index() {
         ) : hint ? (
           <p className="mb-3 max-w-3xl text-sm text-muted-foreground">{hint}</p>
         ) : null}
+        {conditions.some((c) => c.ind === "leerstandsquote") && vacancyNote && (
+          <p className="mb-3 rounded-md border bg-card p-3 text-sm">{vacancyNote}</p>
+        )}
 
         <div className="grid gap-4 lg:grid-cols-[1fr_380px] lg:grid-rows-[auto_1fr]">
-          <div className="relative h-[480px] overflow-hidden rounded-md border lg:h-[620px]">
-            <RadarMap
-              lang={lang}
-              conditions={conditions}
-              showGrid={showGrid}
-              amenities={amenities}
-              selected={selected}
-              onSelect={setSelected}
-            />
-            <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-sm border bg-card/95 p-2 text-xs">
+          <div className="relative self-start">
+            <div className="h-[480px] overflow-hidden rounded-md border lg:h-[620px]">
+              <RadarMap
+                lang={lang}
+                conditions={conditions}
+                showGrid={showGrid}
+                amenities={amenities}
+                selected={selected}
+                onSelect={setSelected}
+              />
+            </div>
+            <div className="mt-2 rounded-sm border bg-card/95 p-2 text-xs lg:pointer-events-none lg:absolute lg:bottom-3 lg:left-3 lg:z-[400] lg:mt-0">
               {conditions.length === 0 ? (
                 <div className="text-muted-foreground">{tx.noLayer}</div>
               ) : single ? (
@@ -352,6 +411,10 @@ function Index() {
                       );
                     })}
                   </div>
+                  <div className="mt-1 flex items-center gap-2 text-muted-foreground">
+                    <span className="h-3 w-5 bg-nodata" />
+                    {tx.noData}
+                  </div>
                 </>
               ) : (
                 <div className="space-y-1">
@@ -359,6 +422,12 @@ function Index() {
                     <span className="h-3 w-5 bg-scale-5" />
                     {tx.allMet(conditions.length)}
                   </div>
+                  {conditions.some((c) => c.ind === "leerstandsquote") && (
+                    <div className="flex items-center gap-2">
+                      <span className="h-3 w-5 bg-scale-4" />
+                      {tx.allMetUncertain}
+                    </div>
+                  )}
                   <div className="flex items-center gap-2">
                     <span className="h-3 w-5 bg-scale-2 opacity-60" />
                     {tx.oneMissing}
@@ -411,6 +480,9 @@ function Index() {
                         ? `${fmtAuto(sel.leerstandsquote)} %`
                         : tx.noData}
                     </dd>
+                    {sel.leerstandsquote != null && !vacancyReliable(sel) && (
+                      <dd className="text-xs text-primary">{tx.vacancyUncertain(sel.abdeckung)}</dd>
+                    )}
                   </div>
                   <div>
                     <dt className="text-muted-foreground">
@@ -532,13 +604,6 @@ function Index() {
                 <p className="kicker mb-2">
                   {tx.ranking} · {L(single)}
                 </p>
-                {features.buildings && (
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    {en
-                      ? "Under each bar: R = residents · B = buildings · P/B = residents per building."
-                      : "Unter den Balken: E = Einwohner · G = Gebäude · E/G = Einwohner je Gebäude."}
-                  </p>
-                )}
                 <ul className="space-y-1">
                   {sorted.map((d) => {
                     const v = value(d, single);
@@ -557,6 +622,9 @@ function Index() {
                           </span>
                           <span className="w-24 shrink-0 text-right font-mono text-xs">
                             {formatValue(v, single).replace("Pers.", en ? "ppl" : "Pers.")}
+                            {single === "leerstandsquote" && v != null && !vacancyReliable(d) && (
+                              <span className="block text-muted-foreground">{tx.uncertain}</span>
+                            )}
                           </span>
                         </button>
                       </li>
@@ -576,8 +644,13 @@ function Index() {
                 {sel ? ` · ${sel.name}` : ""}
               </p>
               {sel && <p className="mt-1 text-xs text-muted-foreground">{tx.ideasBasis}</p>}
+              {analysis && sel && !analysisApplies(analysis, sel) && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {tx.analysisNotHere(analysis[lang].title)}
+                </p>
+              )}
               <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-                {analysis && (
+                {analysis && (!sel || analysisApplies(analysis, sel)) && (
                   <li className="border-l-2 border-primary pl-3 text-sm">
                     <strong>{analysis[lang].title}:</strong> {analysis[lang].action}
                   </li>

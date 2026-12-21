@@ -21,7 +21,7 @@ export function SiteHeader() {
             to="/"
             className={NAV_ITEM}
             activeProps={{ className: "bg-muted" }}
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
           >
             {tx.map}
           </Link>

@@ -16,6 +16,7 @@
   "officialBuildings": true,
   "breaks": {},
   "thresholds": {},
+  "officialVacancy": { "rate": 3.52, "url": "https://www.statistik.niedersachsen.de/zensus2022/zensus-2022-in-niedersachsen-tabellen-233269.html" },
   "features": { "amenities": true, "buildings": true, "coverage": true, "landuse": true, "nature": true, "flood": true, "fnp": true, "commercial": true },
   "sources": null,
   "limits": null,

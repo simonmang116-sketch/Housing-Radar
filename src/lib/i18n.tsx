@@ -36,6 +36,13 @@ export function useLang(): [Lang, (l: Lang) => void] {
   return [lang, setLang];
 }
 
+/** Keeps the browser title in the chosen language; the server renders the German one. */
+export function useDocumentTitle(title: string) {
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+}
+
 export const t = {
   de: {
     map: "Dashboard",
@@ -66,12 +73,20 @@ export const t = {
     spread: (e: string, g: string, r: string) =>
       `${e} Einwohner verteilt auf ${g} ${city.officialBuildings ? "amtlich erfasste" : "in OpenStreetMap kartierte"} Gebäude – das sind ${r} Personen je Gebäude.`,
     ranking: "Rangliste",
-    abbr: ["E", "G", "P/G"],
     cell: "100-m-Quadrat",
     cellRes: "Einwohner",
     cellLiving: "Wohnfläche/Kopf",
     cellVac: "Leerstand",
     districtValue: "Stadtteilwert",
+    uncertain: "unsicher",
+    vacancyUncertain: (p: number) =>
+      `unsicher: nur ${p} % der Einwohner leben in Quadraten mit Leerstandswert`,
+    vacancyOfficial: (official: string, app: string) =>
+      `Amtlich stehen in der ganzen Stadt ${official} der Wohnungen leer (Zensus 2022). Die Werte hier ergeben im Schnitt ${app}, vermutlich weil Quadrate mit wenig oder keinem Leerstand meist keinen Wert haben. Lies sie als groben Hinweis, nicht als tatsächliche Quote.`,
+    vacancySource: "Amtliche Tabelle",
+    analysisNotHere: (title: string) =>
+      `Die Analyse „${title}“ trifft auf diesen Stadtteil nicht zu, oder es fehlen dafür belastbare Daten.`,
+    allMetUncertain: "alle erfüllt, Leerstand aber unsicher",
     amenity: { shop: "Supermarkt", doc: "Arztpraxis", pt: "Bus-/Bahnhalt", bakery: "Bäckerei" },
     layers: "Eigene Analyse",
     noLayer: "Keine Ebene gewählt – nur Stadtteile",
@@ -89,7 +104,7 @@ export const t = {
     fewer: "ohne Farbe = weniger Bedingungen erfüllt",
     howToRead: "So liest du die Karte",
     markedWhen:
-      "Dunkelrot markiert sind 500-m-Blöcke, in denen alle diese Bedingungen gleichzeitig zutreffen. Hellblau: eine Bedingung fehlt. Fahr mit der Maus über einen Block, um ✔/✘ je Bedingung zu sehen.",
+      "Dunkelrot markiert sind 500-m-Blöcke, in denen alle diese Bedingungen gleichzeitig zutreffen. Hellblau: eine Bedingung fehlt. Fahr mit der Maus über einen Block oder tippe ihn an, um ✔/✘ je Bedingung zu sehen.",
     whatToDo: "Was die Stadt tun kann",
     ideasBasis: `Passend zu den Daten dieses Stadtteils im Vergleich zum ${city.avgDe}.`,
     coords: "Koordinaten",
@@ -128,12 +143,20 @@ export const t = {
     spread: (e: string, g: string, r: string) =>
       `${e} residents spread across ${g} ${city.officialBuildings ? "officially recorded" : "OpenStreetMap-mapped"} buildings – that is ${r} people per building.`,
     ranking: "Ranking",
-    abbr: ["R", "B", "P/B"],
     cell: "100 m square",
     cellRes: "Residents",
     cellLiving: "Living space/person",
     cellVac: "Vacancy",
     districtValue: "district value",
+    uncertain: "uncertain",
+    vacancyUncertain: (p: number) =>
+      `uncertain: only ${p} % of residents live in squares with a vacancy value`,
+    vacancyOfficial: (official: string, app: string) =>
+      `Officially ${official} of dwellings in the whole city are vacant (Census 2022). The values here average ${app}, probably because squares with little or no vacancy mostly have no published value. Read them as a rough hint, not as the actual rate.`,
+    vacancySource: "Official table",
+    analysisNotHere: (title: string) =>
+      `The analysis “${title}” does not apply to this district, or reliable data for it is missing.`,
+    allMetUncertain: "all met, but vacancy uncertain",
     amenity: { shop: "Supermarket", doc: "Doctor", pt: "Bus/rail stop", bakery: "Bakery" },
     layers: "Custom analysis",
     noLayer: "No layer selected – districts only",
@@ -151,7 +174,7 @@ export const t = {
     fewer: "no colour = fewer conditions met",
     howToRead: "How to read the map",
     markedWhen:
-      "Dark red marks 500 m blocks where all of these conditions apply at once. Light blue: one condition is missing. Hover over a block to see ✔/✘ per condition.",
+      "Dark red marks 500 m blocks where all of these conditions apply at once. Light blue: one condition is missing. Hover over a block or tap it to see ✔/✘ per condition.",
     whatToDo: "What the city can do",
     ideasBasis: `Matched to this district's data compared with the ${city.name} average.`,
     coords: "Coordinates",

@@ -90,6 +90,8 @@ Your own files can be GeoJSON, Shapefile, GeoPackage or a zip of those.
   use the state's legal zones with `--flood-file`.
 - **The partner text** in the "Wohnen für Hilfe" idea (Leuphana in Lüneburg) is empty for other cities.
   Set `partnerDe` and `partnerEn` in `stadt.json` to name a local university.
+- **The official vacancy rate** is empty for other cities. The grid overstates vacancy, so enter the city's
+  census rate in `stadt.json` as `"officialVacancy": {"rate": 3.52, "url": "https://..."}` to show it for comparison.
 
 ## Licences
 

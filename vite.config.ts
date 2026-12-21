@@ -44,5 +44,9 @@ export default defineConfig({
   },
   // Pre-bundle the slider up front so the preview never re-optimizes it mid-session
   // (that produced a second React copy and a blank screen).
-  vite: { optimizeDeps: { include: ["@radix-ui/react-slider", "@radix-ui/react-dialog"] } },
+  vite: {
+    // Reachable from this computer only; Lovable's own sandbox still needs the open address.
+    server: process.env["LOVABLE_SANDBOX"] ? {} : { host: "127.0.0.1" },
+    optimizeDeps: { include: ["@radix-ui/react-slider", "@radix-ui/react-dialog"] },
+  },
 });

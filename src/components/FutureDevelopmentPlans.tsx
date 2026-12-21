@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import {
   DEFAULT_THRESHOLDS,
   evaluate,
+  isEstimated,
   futureBlocks,
   edgeSuggestions,
   type Thresholds,
@@ -21,6 +22,7 @@ export function FutureDevelopmentPlans() {
   const en = lang === "en";
   const [t, setT] = useState<Thresholds>(DEFAULT_THRESHOLDS);
   const hits = useMemo(() => futureBlocks.filter((b) => evaluate(b, t).pass), [t]);
+  const estimated = hits.filter((b) => isEstimated(evaluate(b, t))).length;
   const ha = hits.reduce((s, b) => s + b.freeHa, 0);
   const fmt = (x: number) => x.toLocaleString(en ? "en-GB" : "de-DE", { maximumFractionDigits: 0 });
   const edge = useMemo(() => edgeSuggestions(futureBlocks, t), [t]);
@@ -86,7 +88,7 @@ export function FutureDevelopmentPlans() {
       <p className="mt-4 text-sm text-muted-foreground">{en ? "Thresholds" : "Grenzwerte"}</p>
       <div className="mt-2 grid gap-4 sm:grid-cols-3">
         {sliders.map((s) => (
-          <label key={s.key} className="block text-sm">
+          <div key={s.key} className="block text-sm">
             <span className="flex justify-between gap-2">
               <span className="flex items-center gap-1.5">
                 {s.label}
@@ -113,13 +115,17 @@ export function FutureDevelopmentPlans() {
               onValueChange={([v]) => setT((p) => ({ ...p, [s.key]: v }))}
               aria-label={s.label}
             />
-          </label>
+          </div>
         ))}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
         <span>
-          <b>{hits.length}</b> {en ? "blocks" : "Blöcke"} · <b>{fmt(ha)} ha</b>{" "}
-          {en ? "remaining area" : "verbleibende Fläche"}
+          <b>{hits.length}</b> {en ? "blocks" : "Blöcke"}
+          {estimated > 0 &&
+            (en
+              ? `, ${estimated} of them estimated from the district value`
+              : `, davon ${estimated} mit Stadtteilwert geschätzt`)}{" "}
+          · <b>{fmt(ha)} ha</b> {en ? "remaining area" : "verbleibende Fläche"}
           {districts.length > 0 && (
             <span className="text-muted-foreground"> · {districts.join(", ")}</span>
           )}
@@ -151,8 +157,8 @@ export function FutureDevelopmentPlans() {
             <PopoverContent className="w-96 max-w-[calc(100vw-2rem)] text-sm">
               <p className="text-muted-foreground">
                 {en
-                  ? `Green = all conditions met; hover any block to see ✔/✘ per condition and what was subtracted. Where the census hides a block's value for privacy, the district value is used and marked.${features.coverage ? " Building coverage comes from OpenStreetMap footprints and refers to the land left after exclusions." : ""} These are search areas, not buildable plots: zoning, ownership, Natura 2000 and infrastructure are not checked – confirm every site in the Geoportal and binding plans.`
-                  : `Grün = alle Bedingungen erfüllt; beim Überfahren zeigt jeder Block ✔/✘ je Bedingung und was abgezogen wurde. Wo der Zensus den Blockwert aus Datenschutzgründen verbirgt, gilt der Stadtteilwert (markiert).${features.coverage ? " Die Bebauung stammt aus OpenStreetMap-Gebäudeumrissen und bezieht sich auf die Fläche nach Abzug." : ""} Das sind Suchräume, keine Baugrundstücke: Bauleitplanung, Eigentum, Natura 2000 und Infrastruktur sind nicht geprüft – jeden Standort im Geoportal und anhand der verbindlichen Pläne kontrollieren.`}
+                  ? `Green = all conditions met, hatched = at least one value is estimated from the district; hover or tap any block to see ✔/✘ per condition and what was subtracted. Where the census hides a block's value for privacy, the district value is used and marked.${features.coverage ? " Building coverage comes from OpenStreetMap footprints and refers to the land left after exclusions." : ""} These are search areas, not buildable plots: zoning, ownership, Natura 2000 and infrastructure are not checked – confirm every site in the Geoportal and binding plans.`
+                  : `Grün = alle Bedingungen erfüllt, schraffiert = mindestens ein Wert ist aus dem Stadtteil geschätzt; beim Überfahren oder Antippen zeigt jeder Block ✔/✘ je Bedingung und was abgezogen wurde. Wo der Zensus den Blockwert aus Datenschutzgründen verbirgt, gilt der Stadtteilwert (markiert).${features.coverage ? " Die Bebauung stammt aus OpenStreetMap-Gebäudeumrissen und bezieht sich auf die Fläche nach Abzug." : ""} Das sind Suchräume, keine Baugrundstücke: Bauleitplanung, Eigentum, Natura 2000 und Infrastruktur sind nicht geprüft – jeden Standort im Geoportal und anhand der verbindlichen Pläne kontrollieren.`}
               </p>
             </PopoverContent>
           </Popover>
@@ -179,8 +185,8 @@ export function FutureDevelopmentPlans() {
             <PopoverContent className="w-96 max-w-[calc(100vw-2rem)] text-sm">
               <p className="text-muted-foreground">
                 {en
-                  ? `Only blocks on the city edge count. A block qualifies if it meets all conditions above${features.fnp ? " or holds still-unbuilt housing land from the land-use plan (both after exclusions)" : ""}. The three districts with the most such area are suggested and their blocks outlined in red on the map. Changes with the sliders.`
-                  : `Gezählt werden nur Blöcke am Stadtrand. Ein Block zählt, wenn er alle Bedingungen oben erfüllt${features.fnp ? " oder noch unbebaute Wohnbaufläche aus dem Flächennutzungsplan enthält (beides nach Abzug der Ausschlussflächen)" : ""}. Vorgeschlagen werden die drei Stadtteile mit der meisten solchen Fläche; ihre Blöcke sind auf der Karte rot umrandet. Ändert sich mit den Reglern.`}
+                  ? `Only blocks at the city limits count; unbuilt gaps inside the city do not. A block qualifies if it meets all conditions above${features.fnp ? " or holds still-unbuilt housing land from the land-use plan (both after exclusions)" : ""}. The three districts with the most such area are suggested and their blocks outlined in red on the map. Changes with the sliders.`
+                  : `Gezählt werden nur Blöcke an der Stadtgrenze, nicht an unbebauten Lücken im Stadtgebiet. Ein Block zählt, wenn er alle Bedingungen oben erfüllt${features.fnp ? " oder noch unbebaute Wohnbaufläche aus dem Flächennutzungsplan enthält (beides nach Abzug der Ausschlussflächen)" : ""}. Vorgeschlagen werden die drei Stadtteile mit der meisten solchen Fläche; ihre Blöcke sind auf der Karte rot umrandet. Ändert sich mit den Reglern.`}
               </p>
             </PopoverContent>
           </Popover>

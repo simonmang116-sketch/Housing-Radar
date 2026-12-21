@@ -1,4 +1,4 @@
-import { city } from "@/lib/radar";
+import { city, SCARCE_PCT } from "@/lib/radar";
 
 // Rule-based "what the city can do" ideas, driven by whatever figures exist for a place.
 // Each district is compared with the city, so ideas change whenever the place changes.
@@ -107,7 +107,7 @@ export function recommend(p: Profile, ref: Profile): Idea[] {
         text: "Open empty shop units for community projects and pop-ups, or convert them into flats – this revives the street and makes the flats above more attractive.",
       },
     });
-  if (below(p.wohnflaecheProKopf, ref.wohnflaecheProKopf) && !vacant)
+  if (below(p.wohnflaecheProKopf, ref.wohnflaecheProKopf, 1 - SCARCE_PCT / 100) && !vacant)
     out.push({
       id: "knapp",
       de: {
