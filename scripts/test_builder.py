@@ -1,9 +1,10 @@
-"""Tests for the plausibility notes and the package check. Run: python scripts/test_builder.py"""
+"""Tests for the plausibility notes, the package check and the municipality choice. Run: python scripts/test_builder.py"""
 import unittest
 from unittest.mock import patch
 
 import builder_common
 import build_municipality as b
+import dataset_wizard
 
 LAYERS = {k: ("official", "x") for k in ("districts", *b.OPTIONAL)}
 
@@ -44,6 +45,19 @@ class Plausibility(unittest.TestCase):
         self.assertEqual(len(n), 3)
         self.assertEqual(len(notes([district(2000, coverage=5)])), 2)
         self.assertTrue(n[0].startswith("Districts"))
+
+
+class MunicipalityChoice(unittest.TestCase):
+    def test_a_7_digit_osm_id_is_not_taken_for_a_municipality_key(self):
+        self.assertEqual(dataset_wizard.municipality_args({"osmId": 2796987}), ["--osm-id", "2796987"])
+        self.assertEqual(dataset_wizard.municipality_args({"osmId": 12345678, "ags": "08416022"}), ["--osm-id", "12345678"])
+
+    def test_a_typed_key_stays_a_key(self):
+        self.assertEqual(dataset_wizard.municipality_args({"ags": "08416022"}), ["--ags", "08416022"])
+
+    def test_anything_else_is_refused(self):
+        for body in ({}, {"osmId": "--out"}, {"ags": "123"}):
+            self.assertIsNone(dataset_wizard.municipality_args(body))
 
 
 class Packages(unittest.TestCase):

@@ -2,7 +2,7 @@
 
 Diese Datei beschreibt, was in diesem Fork gegenüber dem ursprünglichen Stand (Commit `cb02331`) geändert
 wurde und warum. Die Nummern V1 bis V12 stammen aus dem Testbericht vom 21.12.2026. Ü1 bis Ü4 stammen aus der
-Untersuchung, was für die Übertragung auf andere Gemeinden fehlt.
+Untersuchung, was für die Übertragung auf andere Gemeinden fehlt. Ü5 behebt einen Fehler aus dem ersten Test danach.
 
 ## Daten und Aussagen
 
@@ -142,6 +142,15 @@ Untersuchung, was für die Übertragung auf andere Gemeinden fehlt.
 - **Ergebnis:** Für Lüneburg ändert sich nichts, dort liegen alle drei Datensätze vor.
 - **Dateien:** `src/lib/future.ts` (`missingExclusions`), `src/components/FutureDevelopmentPlans.tsx`
 
+### Ü5: Die Suche verwechselt Kennungen nicht mehr
+
+- **Geändert:** „Gemeinde wechseln“ übergibt ausdrücklich, ob eine Nummer die OpenStreetMap-Kennung oder der
+  amtliche Gemeindeschlüssel ist. Auch der Bau nutzt jetzt genau die Gemeinde, die in der Suche gewählt wurde.
+- **Grund:** Bisher galt jede 7- bis 8-stellige Zahl als Gemeindeschlüssel. Kirchentellinsfurt hat die
+  OpenStreetMap-Kennung 2796987, deshalb brach die Suche mit „No municipality with AGS 02796987“ ab. Betroffen
+  waren alle Gemeinden mit 7- oder 8-stelliger Kennung.
+- **Dateien:** `scripts/dataset_wizard.py` (`municipality_args`), `scripts/build_municipality.py`
+
 ## Technik
 
 ### V4: Vite aktualisiert, Start nur für den eigenen Computer
@@ -162,7 +171,7 @@ Untersuchung, was für die Übertragung auf andere Gemeinden fehlt.
 
 Neu sind Tests für Abdeckung, unsichere Werte, Analysen, Stadtrand und geschätzte Blöcke. Mit Ü1 bis Ü4
 sind es 52 statt 39 Tests (`src/test/reliability.test.ts`, `future.test.ts`, `city-contract.test.ts`). Dazu kommen
-8 Tests für das Bau-Skript (`python scripts/test_builder.py`).
+11 Tests für das Bau-Skript (`python scripts/test_builder.py`).
 
 ## Festgelegte Schwellen
 
