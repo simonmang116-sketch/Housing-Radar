@@ -9,13 +9,25 @@ import {
   isEstimated,
   futureBlocks,
   edgeSuggestions,
+  missingExclusions,
+  type ExclusionLayer,
   type Thresholds,
 } from "@/lib/future";
 import { useLang } from "@/lib/i18n";
-import { features } from "@/lib/radar";
+import { city, features } from "@/lib/radar";
 
 const INFO_BUTTON =
   "inline-flex h-4 w-4 items-center justify-center rounded-full border border-muted-foreground font-mono text-[10px] leading-none hover:border-primary hover:text-primary";
+
+const EXCLUSION_NAMES: Record<ExclusionLayer, { de: string; en: string }> = {
+  landuse: {
+    de: "Landnutzung (Wald, Friedhöfe, Kleingärten, Parks)",
+    en: "land use (forest, cemeteries, allotments, parks)",
+  },
+  nature: { de: "Schutzgebiete", en: "protected areas" },
+  flood: { de: "Hochwasserflächen", en: "flood areas" },
+};
+const missing = missingExclusions();
 
 export function FutureDevelopmentPlans() {
   const [lang] = useLang();
@@ -25,10 +37,11 @@ export function FutureDevelopmentPlans() {
   const estimated = hits.filter((b) => isEstimated(evaluate(b, t))).length;
   const ha = hits.reduce((s, b) => s + b.freeHa, 0);
   const fmt = (x: number) => x.toLocaleString(en ? "en-GB" : "de-DE", { maximumFractionDigits: 0 });
-  const edge = useMemo(() => edgeSuggestions(futureBlocks, t), [t]);
+  const edge = useMemo(() => (missing.length ? [] : edgeSuggestions(futureBlocks, t)), [t]);
   const top = edge.slice(0, 3);
   const focus = useMemo(() => new Set(top.flatMap((s) => s.blockIds)), [edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const names = top.map((s) => `${s.district} (${fmt(s.ha)} ha)`).join(", ");
+  const missingNames = missing.map((k) => EXCLUSION_NAMES[k][lang]).join(", ");
   const districts = [...new Set(hits.map((b) => b.d))].sort();
 
   const sliders: {
@@ -191,7 +204,20 @@ export function FutureDevelopmentPlans() {
             </PopoverContent>
           </Popover>
         </div>
-        {top.length > 0 ? (
+        {missing.length > 0 ? (
+          <>
+            <p className="mt-1 text-lg font-bold">
+              {en
+                ? "No recommendation: exclusion data is missing"
+                : "Keine Empfehlung: Daten zu Ausschlussflächen fehlen"}
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {en
+                ? `Missing for ${city.labelEn}: ${missingNames}. These areas are not subtracted, so the green blocks and the remaining area above can include land that must not be built on.`
+                : `Für ${city.labelDe} fehlen: ${missingNames}. Diese Flächen sind nicht abgezogen. Die grünen Blöcke und die verbleibende Fläche oben können deshalb Land enthalten, das nicht bebaut werden darf.`}
+            </p>
+          </>
+        ) : top.length > 0 ? (
           <p className="mt-1 text-lg font-bold">
             {en
               ? "Suggested: grow outwards at the city edge near "

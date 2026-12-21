@@ -1,7 +1,8 @@
 # Änderungen in diesem Fork
 
 Diese Datei beschreibt, was in diesem Fork gegenüber dem ursprünglichen Stand (Commit `cb02331`) geändert
-wurde und warum. Grundlage ist der Testbericht vom 21.12.2026. Die Nummern V1 bis V12 stammen von dort.
+wurde und warum. Die Nummern V1 bis V12 stammen aus dem Testbericht vom 21.12.2026. Ü1 bis Ü4 stammen aus der
+Untersuchung, was für die Übertragung auf andere Gemeinden fehlt.
 
 ## Daten und Aussagen
 
@@ -99,6 +100,48 @@ wurde und warum. Grundlage ist der Testbericht vom 21.12.2026. Die Nummern V1 bi
 | Analyse und Stadtteil stehen in der Adresse, z. B. `/?stadtteil=Altstadt&analyse=wohn-gewerbe-leerstand`. | Beim Neuladen ging die Auswahl verloren, und man konnte sie nicht verschicken.                      |
 | Das Fenster „Gemeinde wechseln“ ist auf Deutsch verfügbar.                                                | Es war auch in der deutschen Oberfläche englisch.                                                   |
 
+## Andere Gemeinden
+
+### Ü1: Die amtliche Leerstandsquote kommt automatisch
+
+- **Geändert:** Beim Bau einer Gemeinde lädt das Skript die Leerstandsquote und die Einwohnerzahl aus den
+  Zensus-Tabellen des Statistischen Bundesamts. Die Quote erscheint wie bei Lüneburg neben dem App-Wert.
+- **Grund:** Bisher musste sie jemand von Hand eintragen, sonst fehlte der Vergleich. In allen 8 geprüften
+  Gemeinden lagen die App-Werte zu hoch, um das 1,3- bis 3,9-Fache.
+- **Grenze:** Das behebt nicht, dass die App-Werte zu hoch sind, es macht es nur sichtbar. Lüneburgs eigene
+  Daten bleiben unverändert.
+- **Quelle:** [Statistisches Bundesamt, Zensus 2022](https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Zensus2022/_publikationen.html),
+  Regionaltabellen „Gebäude und Wohnungen“ und „Bevölkerung“, Stichtag 15.05.2022.
+- **Dateien:** `scripts/build_municipality.py` (`official_value`)
+
+### Ü2: Fehlende Python-Pakete werden klar benannt
+
+- **Geändert:** Alle nötigen Pakete stehen in `scripts/requirements.txt` und lassen sich mit einem Befehl
+  installieren: `python -m pip install -r scripts/requirements.txt`. Fehlt eines, zeigt „Gemeinde wechseln“
+  genau diesen Befehl. OpenStreetMap wird nur noch genannt, wenn es wirklich nicht antwortet.
+- **Grund:** Bei der Suche nach Kirchentellinsfurt fehlte `numpy`, die Meldung verwies aber auf OpenStreetMap.
+- **Dateien:** `scripts/requirements.txt` und `scripts/builder_common.py` (neu), `scripts/build_municipality.py`,
+  `scripts/dataset_wizard.py`
+
+### Ü3: Nach dem Bau wird geprüft, ob die Zahlen plausibel sind
+
+- **Geändert:** Das Skript vergleicht Einwohner und Leerstand mit den amtlichen Zahlen und meldet unsichere
+  Leerstandswerte, fehlende Stadtteilgrenzen und fehlende Datensätze. Die Hinweise stehen in „Gemeinde
+  wechseln“ und oben im Dashboard unter „Hinweise zu den Daten“. Sie brechen den Bau nicht ab.
+- **Grund:** Die bisherige Prüfung sieht nur den Aufbau der Dateien. Kirchentellinsfurt bestand sie vollständig,
+  obwohl die App 14,5 % statt 3,7 % Leerstand auswies und mehrere Datensätze fehlten.
+- **Dateien:** `scripts/build_municipality.py` (`plausibility`), `scripts/dataset_wizard.py`,
+  `src/routes/index.tsx`, `src/lib/radar.ts`, `src/lib/i18n.tsx`
+
+### Ü4: Keine Erweiterungsempfehlung ohne Ausschlussflächen
+
+- **Geändert:** Fehlen Landnutzung, Schutzgebiete oder Hochwasserflächen, empfiehlt die App keine Richtung für
+  die Stadterweiterung und nennt stattdessen, was fehlt. Die roten Umrandungen auf der Karte entfallen.
+- **Grund:** Im Test empfahl die App 9 ha in Kirchentellinsfurt, obwohl Wald und Schutzgebiete nicht abgezogen
+  waren. Der Hinweis dazu stand nur auf der Quellenseite.
+- **Ergebnis:** Für Lüneburg ändert sich nichts, dort liegen alle drei Datensätze vor.
+- **Dateien:** `src/lib/future.ts` (`missingExclusions`), `src/components/FutureDevelopmentPlans.tsx`
+
 ## Technik
 
 ### V4: Vite aktualisiert, Start nur für den eigenen Computer
@@ -117,27 +160,33 @@ wurde und warum. Grundlage ist der Testbericht vom 21.12.2026. Die Nummern V1 bi
 
 ### Tests
 
-Neu sind Tests für Abdeckung, unsichere Werte, Analysen, Stadtrand und geschätzte Blöcke. Es sind jetzt 48 statt
-39 Tests (`src/test/reliability.test.ts`, `future.test.ts`, `city-contract.test.ts`).
+Neu sind Tests für Abdeckung, unsichere Werte, Analysen, Stadtrand und geschätzte Blöcke. Mit Ü1 bis Ü4
+sind es 52 statt 39 Tests (`src/test/reliability.test.ts`, `future.test.ts`, `city-contract.test.ts`). Dazu kommen
+8 Tests für das Bau-Skript (`python scripts/test_builder.py`).
 
 ## Festgelegte Schwellen
 
 Diese Werte sind Setzungen, keine amtlichen Grenzen. Jeder lässt sich an einer Stelle ändern.
 
-| Wert | Bedeutung                                                 | Stelle                                       |
-| ---- | --------------------------------------------------------- | -------------------------------------------- |
-| 20 % | Mindestabdeckung für einen belastbaren Leerstand          | `MIN_VACANCY_COVERAGE` in `src/lib/radar.ts` |
-| 10 % | Mindestanteil der Einwohner, damit eine Analyse gilt      | `MIN_ANALYSIS_SHARE` in `src/lib/radar.ts`   |
-| 7 %  | Ab dieser Abweichung nach unten gilt Wohnfläche als knapp | `SCARCE_PCT` in `src/lib/radar.ts`           |
-| 1 ha | Mindestfläche für eine Empfehlung am Stadtrand            | `MIN_EDGE_HA` in `src/lib/future.ts`         |
+| Wert | Bedeutung                                                                         | Stelle                                                  |
+| ---- | --------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| 20 % | Mindestabdeckung für einen belastbaren Leerstand                                  | `MIN_VACANCY_COVERAGE` in `src/lib/radar.ts`            |
+| 10 % | Mindestanteil der Einwohner, damit eine Analyse gilt                              | `MIN_ANALYSIS_SHARE` in `src/lib/radar.ts`              |
+| 7 %  | Ab dieser Abweichung nach unten gilt Wohnfläche als knapp                         | `SCARCE_PCT` in `src/lib/radar.ts`                      |
+| 5 %  | Ab dieser Abweichung der Einwohnerzahl gibt es einen Hinweis                      | `MAX_RESIDENT_GAP` in `scripts/build_municipality.py`   |
+| 1,5  | Ab diesem Faktor zwischen App-Leerstand und amtlicher Quote gibt es einen Hinweis | `MAX_VACANCY_FACTOR` in `scripts/build_municipality.py` |
+| 1 ha | Mindestfläche für eine Empfehlung am Stadtrand                                    | `MIN_EDGE_HA` in `src/lib/future.ts`                    |
 
 ## Offen und bekannte Grenzen
 
-- Für andere Städte muss die amtliche Leerstandsquote von Hand in `stadt.json` stehen, siehe
-  `scripts/README-municipality.md`.
+- Die Leerstandswerte im 100-m-Raster sind auch in anderen Gemeinden meist deutlich zu hoch. Die Berechnung selbst
+  ist unverändert.
 - Im Fenster „Gemeinde wechseln“ bleiben das Protokoll und einige Detailangaben englisch.
 - `npm audit` meldet noch zwei Pakete, die nur für Tests gebraucht werden (`jsdom`, `parse5`). Die App selbst hat
   keine gemeldeten Lücken. Das Update wäre ein großer Versionssprung.
-- Nicht getestet: Windows, Firefox, Safari, ein echtes Handy und der Neubau einer anderen Stadt.
+- Der Neubau einer anderen Gemeinde ist nur teilweise getestet: Kirchentellinsfurt mit Zensus, amtlichen Zahlen und
+  Hochwasser. Die Abfragen bei OpenStreetMap und dem Bundesamt für Naturschutz waren aus der Testumgebung nicht
+  erreichbar.
+- Nicht getestet: Windows, Firefox, Safari und ein echtes Handy.
 - Die Formatierung berührt viele Zeilen. Spätere Übernahmen aus dem Original-Repository können deshalb Konflikte
   auslösen.
