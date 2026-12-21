@@ -12,7 +12,7 @@ manifest.json plus the app's Sources page record which tier each layer really ca
 Your own files always win, see the --*-file options. Details: scripts/README-municipality.md
 
 Output goes to data/municipalities/<slug>/ . Only --install copies it into src/data/ .
-Requires: pip install numpy pandas scipy shapely pyproj geopandas pyogrio openpyxl
+Requires: python -m pip install -r scripts/requirements.txt
 """
 import argparse
 import hashlib
@@ -22,7 +22,6 @@ import re
 import shutil
 import sys
 import time
-import unicodedata
 import urllib.error
 import warnings
 import zipfile
@@ -31,6 +30,14 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+
+from builder_common import MISSING_PACKAGES, install_command, missing_packages, slugify
+
+if _missing := missing_packages():  # before the imports below, which would only say ModuleNotFoundError
+    print(f"Python packages are missing: {', '.join(_missing)}\n"
+          f"Run this once in the project folder:\n\n    {install_command()}\n\n"
+          f"(Python in use: {sys.executable})", flush=True)
+    sys.exit(MISSING_PACKAGES)
 
 import numpy as np
 import pandas as pd
@@ -62,6 +69,12 @@ ZENSUS = {
     "geb": ("Gebaeude_nach_Anzahl_der_Wohnungen_im_Gebaeude.zip", "Gebaeude_nach_Anzahl_der_Wohnungen_100m-Gitter.csv"),
     "rm": ("Wohnungen_nach_Zahl_der_Raeume.zip", "Wohnungen_nach_Zahl_der_Raeume_100m-Gitter.csv"),
 }
+# Census results for whole municipalities: file, sheet, column
+OFFICIAL = {
+    "vacancy": ("Regionaltabelle_Gebaeude_Wohnungen.xlsx", "CSV-Wohnungen", "LEQ"),
+    "residents": ("Regionaltabelle_Bevoelkerung.xlsx", "CSV-Einwohnerzahl", "EWZ"),
+}
+OFFICIAL_PAGE = "https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Zensus2022/_publikationen.html"
 OVERPASS = ["https://lz4.overpass-api.de/api/interpreter", "https://overpass-api.de/api/interpreter",
             "https://z.overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
             "https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
@@ -375,6 +388,31 @@ def load_census(key, bounds):
     df = pd.concat(parts)
     df.index = list(zip(df["x_mp_100m"].astype(float), df["y_mp_100m"].astype(float)))
     return df
+
+
+def official_value(key, ags):
+    """The census result for the whole municipality, or None if it cannot be loaded or is not published."""
+    file, sheet, column = OFFICIAL[key]
+    path = CACHE / "zensus" / file
+    try:
+        from openpyxl import load_workbook
+        book = load_workbook(download(ZENSUS_URL + file, path), read_only=True)
+        try:
+            rows = book[sheet].iter_rows(values_only=True)
+            head = next(rows)
+            rs, level, col = head.index("_RS"), head.index("Regionalebene"), head.index(column)
+            for row in rows:
+                if row[level] == "Gemeinde" and row[rs][:5] + row[rs][-3:] == ags:
+                    return row[col] if isinstance(row[col], (int, float)) else None  # "–" and the like: not published
+        finally:
+            book.close()
+        warn(f"{file} does not list municipality {ags}.")
+    except zipfile.BadZipFile:
+        path.unlink(missing_ok=True)  # a damaged download would otherwise fail on every run
+        warn(f"{file} was damaged and has been deleted; the next build loads it again.")
+    except Exception as e:  # noqa: BLE001
+        warn(f"{file} unavailable ({str(e)[:90]}).")
+    return None
 
 
 def build_cells(D):
@@ -990,7 +1028,7 @@ def source_rows(prov):
     rows = [{"name": "Zensus 2022 (100-m-Gitter)", "publisher": "Statistisches Bundesamt",
              "content": "Einwohner, Wohnfläche je Bewohner, Leerstandsquote, Anteil ab 65, Gebäude nach Wohnungszahl, Wohnungen nach Räumen",
              "level": "100-m-Gitter (EPSG:3035)", "licence": "Datenlizenz Deutschland – Namensnennung 2.0", "status": "Stichtag 15.05.2022",
-             "url": "https://www.destatis.de/DE/Themen/Gesellschaft-Umwelt/Bevoelkerung/Zensus2022/_publikationen.html",
+             "url": OFFICIAL_PAGE,
              "en": {"name": "Census 2022 (100 m grid)", "content": "Residents, living space per resident, vacancy rate, share 65+, buildings by dwellings, dwellings by rooms",
                     "level": "100 m grid (EPSG:3035)", "status": "Reference date 15 May 2022"}}]
     for k, (de, en, lvl_de, lvl_en, c_de, c_en) in LAYER_LABEL.items():
@@ -1082,6 +1120,78 @@ def validate(o):
     if any(b["id"] not in keys for b in o["zukunft-bloecke"]):
         errs.append("future block id unknown")
     return errs
+
+
+# When a result counts as implausible. Chosen by us, not official limits.
+MAX_RESIDENT_GAP = 0.05  # grid residents against the official census count
+MAX_VACANCY_FACTOR = 1.5  # app vacancy against the official rate, in either direction
+MIN_VACANCY_COVERAGE = 20  # % of residents with a vacancy value, as in src/lib/radar.ts
+LAYER_EFFECT = {
+    "amenities": ("Versorgung: Karte und Analyse dazu fehlen.", "Amenities: their map layer and analysis are missing."),
+    "buildings": ("Gebäude: Bebauungsdichte und Einwohner je Gebäude fehlen.", "Buildings: density and residents per building are missing."),
+    "landuse": ("Landnutzung: Wald, Friedhöfe, Kleingärten, Parkplätze und Parks sind nicht abgezogen. Es gibt keine Empfehlung zur Stadterweiterung.",
+                "Land use: forest, cemeteries, allotments, car parks and parks are not subtracted. No outward growth is suggested."),
+    "nature": ("Schutzgebiete: Sie fehlen und sind nicht abgezogen. Es gibt keine Empfehlung zur Stadterweiterung.",
+               "Protected areas: they are missing and not subtracted. No outward growth is suggested."),
+    "flood": ("Hochwasserflächen: Sie fehlen und sind nicht abgezogen. Es gibt keine Empfehlung zur Stadterweiterung.",
+              "Flood areas: they are missing and not subtracted. No outward growth is suggested."),
+    "fnp": ("Flächennutzungsplan: Geplante Wohnbauflächen fehlen.", "Land-use plan: planned housing land is missing."),
+    "commercial": ("Gewerbeleerstand: Karte und Analyse dazu fehlen.", "Commercial vacancy: its map layer and analysis are missing."),
+}
+
+
+def plausibility(districts, prov, official):
+    """What the structure check cannot see: whether the numbers make sense. Returns {"de": [...], "en": [...]}."""
+    de, en = [], []
+
+    def note(d, e):
+        de.append(d)
+        en.append(e)
+
+    def dec(x):
+        return f"{x:.1f}".replace(".", ",")
+
+    def thousands(n):
+        return f"{n:,}".replace(",", ".")
+    residents = sum(d["einwohner"] for d in districts)
+    want = official.get("residents")
+    if not want:
+        note("Einwohnerzahl: Die amtliche Zahl war nicht verfügbar, der Vergleich fehlt.",
+             "Residents: the official count was not available, so there is no comparison.")
+    elif abs(residents / want - 1) > MAX_RESIDENT_GAP:
+        note(f"Einwohnerzahl: Die App zählt {thousands(residents)}, amtlich sind es {thousands(want)} (Zensus 2022). Prüfe die Stadtteilgrenzen.",
+             f"Residents: the app counts {residents:,}, the official census count is {want:,}. Check the district boundaries.")
+
+    known = [d for d in districts if d["leerstandsquote"] is not None and d["einwohner"]]
+    rate = official.get("vacancy")
+    if not known:
+        note("Leerstand: Der Zensus nennt für diese Gemeinde keine Werte im Raster.",
+             "Vacancy: the census grid has no values for this municipality.")
+    else:
+        app = sum(d["leerstandsquote"] * d["einwohner"] for d in known) / sum(d["einwohner"] for d in known)
+        if rate is None:
+            note("Leerstand: Die amtliche Quote war nicht verfügbar, der Vergleich fehlt.",
+                 "Vacancy: the official rate was not available, so there is no comparison.")
+        elif app > rate * MAX_VACANCY_FACTOR or app * MAX_VACANCY_FACTOR < rate:
+            note(f"Leerstand: Die Werte der App ergeben im Schnitt {dec(app)} %, amtlich sind es {dec(rate)} %. Sie taugen nur als grober Hinweis.",
+                 f"Vacancy: the app's values average {app:.1f} %, the official rate is {rate:.1f} %. Treat them as a rough hint only.")
+        thin = [d for d in districts if d["einwohner"] and (d["leerstandsquote"] is None or d["abdeckung"] < MIN_VACANCY_COVERAGE)]
+        if thin and len(districts) > 1:
+            note(f"Leerstand: In {len(thin)} von {len(districts)} Stadtteilen fehlt der Wert oder ist unsicher (unter {MIN_VACANCY_COVERAGE} % der Einwohner abgedeckt).",
+                 f"Vacancy: {len(thin)} of {len(districts)} districts have no value or an uncertain one (under {MIN_VACANCY_COVERAGE} % of residents covered).")
+
+    if len(districts) == 1:
+        note("Stadtteile: Die Gemeinde besteht aus einem einzigen Gebiet, Vergleiche zwischen Stadtteilen sind nicht möglich.",
+             "Districts: the municipality is one single area, so districts cannot be compared.")
+        if known and known[0]["abdeckung"] < MIN_VACANCY_COVERAGE:
+            note(f"Leerstand: Der Wert ist unsicher, er deckt nur {known[0]['abdeckung']} % der Einwohner ab.",
+                 f"Vacancy: the value is uncertain, it covers only {known[0]['abdeckung']} % of residents.")
+    elif prov["districts"][0] == "approximate":
+        note("Stadtteile: Die Grenzen sind eine Näherung um benannte Orte.", "Districts: the boundaries are an approximation around named places.")
+    for k, text in LAYER_EFFECT.items():
+        if prov.get(k, ("missing",))[0] in ("missing", "skipped"):
+            note(*text)
+    return {"de": de, "en": en}
 
 
 APP_FILES = ("stadtteile", "gitter", "blocke", "versorgung", "gebaeude", "summary", "naturschutzgebiete", "gewerbe", "zukunft-bloecke", "stadt")
@@ -1183,12 +1293,6 @@ def discover(m, args):
     print("@@RESULT " + json.dumps(dict(name=m["name"], ags=m["ags"], state=STATES.get(m["state"]), datasets=rows), ensure_ascii=False), flush=True)
 
 
-def slugify(s):
-    s = s.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss").replace("Ä", "ae").replace("Ö", "oe").replace("Ü", "ue")
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
-
-
 def main():
     try:
         run()
@@ -1240,6 +1344,9 @@ def run():
     log("[2/7] Census 2022 grid")
     cells, agg = build_cells(D)
     log(f"  {len(cells)} cells, {sum(c[2] or 0 for c in cells):,} residents")
+
+    official = {k: official_value(k, m["ags"]) for k in OFFICIAL}
+    log(f"  official census: {official['residents'] or '?'} residents, {'?' if official['vacancy'] is None else official['vacancy']} % vacancy")
 
     log("[3/7] Amenities and walking network")
     pts, reach = {k: [] for k in BIT}, {}
@@ -1320,6 +1427,7 @@ def run():
             return {k: rnd(v) for k, v in o.items()}
         return o
 
+    checks = plausibility([f["properties"] for f in feats], prov, official)
     best = max(feats, key=lambda f: f["properties"]["einwohner"])["properties"]["name"]
     stadt = {
         "name": m["name"], "ags": m["ags"], "state": STATES.get(m["state"]),
@@ -1330,7 +1438,8 @@ def run():
         "officialBuildings": prov["buildings"][0] == "official",
         "breaks": make_breaks(blocks, feats),
         "thresholds": make_thresholds(blocks),
-        "officialVacancy": None,  # enter {"rate": %, "url": source} by hand from the state statistics office
+        "officialVacancy": None if official["vacancy"] is None else {"rate": official["vacancy"], "url": OFFICIAL_PAGE},
+        "checks": checks,
         "features": {k: prov.get(k, ("missing",))[0] not in ("missing", "skipped") for k in ("amenities", "buildings", "landuse", "nature", "flood", "fnp", "commercial")}
         | {"coverage": bool(building_els), "fnp": not fnp.is_empty, "commercial": bool(gewerbe)},
         "sources": source_rows(prov), "limits": limits(prov, bool(gewerbe)), "steps": steps(len(cells), len(blocks)),
@@ -1351,6 +1460,7 @@ def run():
     for name, data in files.items():
         (out / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     manifest = {"municipality": m["name"], "ags": m["ags"], "state": STATES.get(m["state"]), "built": TODAY,
+                "official": official, "checks": checks,
                 "layers": {k: {"tier": v[0], "source": v[1]} for k, v in prov.items()},
                 "counts": {"residents": pop, "cells": len(cells), "blocks": len(blocks), "districts": len(feats),
                            "amenities": {k: len(v) for k, v in pts.items()}}}
@@ -1359,6 +1469,10 @@ def run():
     log(f"\nDone: {out}")
     for k, (tier, text) in prov.items():
         log(f"  {k:<11}{tier:<12}{text}")
+    if checks["en"]:
+        log("\nPlausibility: please note")
+        for x in checks["en"]:
+            log(f"  - {x}")
     if args.install:
         install(out)
         log("Installed into src/data.")

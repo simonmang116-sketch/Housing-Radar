@@ -1,0 +1,10 @@
+# Python packages for scripts/build_municipality.py and scripts/dataset_wizard.py
+# Install: python -m pip install -r scripts/requirements.txt
+numpy
+pandas
+scipy
+shapely>=2.0
+pyproj
+geopandas
+pyogrio
+openpyxl

@@ -25,8 +25,9 @@ from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from builder_common import MISSING_PACKAGES, install_command, missing_packages, slugify
+
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
 BUILD = ROOT / "scripts" / "build_municipality.py"
 CITIES = ROOT / "data" / "municipalities"
 UPLOADS = ROOT / "data" / "uploads"
@@ -37,7 +38,7 @@ FILE_FLAG = {"districts": "--districts-file", "buildings": "--buildings-file", "
 TOKEN = secrets.token_urlsafe(24)
 APP_URL = "http://localhost:8080"
 
-job = {"state": "idle", "kind": "", "log": [], "result": None, "error": ""}
+job = {"state": "idle", "kind": "", "log": [], "result": None, "error": "", "command": ""}
 lock = threading.Lock()
 
 
@@ -88,11 +89,6 @@ def copy_app_files(frm, to):
         shutil.copy(Path(frm) / f"{n}.json", Path(to) / f"{n}.json")
 
 
-def slug_of(name):
-    from build_municipality import slugify
-    return slugify(name)
-
-
 def search_places(query):
     """Municipalities matching a name, so the user can tell the many Neustadts apart."""
     hits = json.load(urlopen(Request("https://nominatim.openstreetmap.org/search?" + urlencode(
@@ -106,12 +102,23 @@ def search_places(query):
     return out
 
 
+def build_error(code, otherwise):
+    """Names the real cause of a stopped builder run, as far as it is known."""
+    if code == MISSING_PACKAGES:
+        set_job(state="error", error="Python packages are missing. Open a terminal in the project folder, run this command once and try again:",
+                command=install_command())
+    elif any("OpenStreetMap servers are not answering" in x for x in job["log"]):
+        set_job(state="error", error="OpenStreetMap is not answering at the moment. Try again in a few minutes.")
+    else:
+        set_job(state="error", error=otherwise)
+
+
 def worker_discover(query):
     try:
         arg = ["--ags", query] if re.fullmatch(r"\d{7,8}", query) else ["--osm-id", query]
         code, res = run([sys.executable, str(BUILD), *arg, "--discover"])
         if code or not res:
-            set_job(state="error", error="Could not check this municipality. If the log says OpenStreetMap is not answering, try again in a few minutes.")
+            build_error(code, "Could not check this municipality. See the log below.")
         else:
             set_job(state="done", result=res)
     except Exception as e:  # noqa: BLE001
@@ -138,7 +145,7 @@ def activate(folder):
 def worker_build(body):
     try:
         ags, name = body["ags"], body["name"]
-        folder = CITIES / slug_of(name)
+        folder = CITIES / slugify(name)
         cmd = [sys.executable, str(BUILD), "--ags", ags, "--out", str(folder)]
         skip = [s for s in body.get("skip", []) if re.fullmatch(r"[a-z]+", s)]
         if skip:
@@ -150,7 +157,7 @@ def worker_build(body):
             cmd += ["--district-name-field", body["districtField"]]
         code, _ = run(cmd)
         if code:
-            set_job(state="error", error="The build stopped. See the log above.")
+            build_error(code, "The build stopped. See the log below.")
             return
         passed, bad, n = activate(folder)
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
@@ -178,7 +185,7 @@ def start(kind, fn, *args):
     with lock:
         if job["state"] == "running":
             return False
-        job.update(state="running", kind=kind, log=[], result=None, error="")
+        job.update(state="running", kind=kind, log=[], result=None, error="", command="")
     threading.Thread(target=fn, args=args, daemon=True).start()
     return True
 
@@ -219,8 +226,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 return self.send(200, dict(job))
         if self.path == "/api/cities":
-            active = json.loads((SRC_DATA / "stadt.json").read_text(encoding="utf-8"))["name"]
-            return self.send(200, {"cities": built_cities(), "active": active})
+            active = json.loads((SRC_DATA / "stadt.json").read_text(encoding="utf-8"))
+            return self.send(200, {"cities": built_cities(), "active": active["name"], "checks": active.get("checks")})
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -281,12 +288,12 @@ button.ghost{background:transparent;color:var(--pri)}button:disabled{opacity:.5;
 table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;color:var(--mut);padding:6px 8px;border-bottom:1px solid var(--line)}td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600}.found{color:var(--ok);background:#e6f4ec}.fallback{color:var(--warn);background:#fbf1dc}.missing{color:var(--bad);background:#fde9e7}.unknown{color:var(--mut);background:#ece9e1}
 small{color:var(--mut)}pre{background:#1f2933;color:#e7edf3;padding:12px;border-radius:6px;max-height:280px;overflow:auto;font-size:12px;margin:10px 0 0;white-space:pre-wrap}
-.msg{padding:10px 12px;border-radius:6px;margin-top:10px}.err{background:#fde9e7;color:var(--bad)}.good{background:#e6f4ec;color:var(--ok)}a{color:var(--pri)}
+.msg{padding:10px 12px;border-radius:6px;margin-top:10px}.err{background:#fde9e7;color:var(--bad)}.good{background:#e6f4ec;color:var(--ok)}.note{background:#fbf1dc}.note ul{margin:4px 0 0;padding-left:20px}a{color:var(--pri)}
 main.embed{padding:12px}main.embed h1{display:none}@media(max-width:520px){td:nth-child(3),th:nth-child(3){display:none}}
 </style></head><body><main>
 <h1 data-t>Housing Radar datasets</h1><p class="sub"><span data-t>Active city:</span> <b id="active">…</b>. <span data-t>Review what exists for a municipality, approve it and press Proceed.</span></p>
 <div class="card"><div class="row"><input type="text" id="q" placeholder="Any municipality in Germany, or its 8-digit key" aria-label="Municipality"><button id="find" data-t>Search</button></div>
-<div class="row" id="places" style="margin-top:10px"></div><div class="row" id="saved" style="margin-top:10px"></div></div>
+<div class="row" id="places" style="margin-top:10px"></div><div class="row" id="saved" style="margin-top:10px"></div><div id="notes"></div></div>
 <div class="card" id="review" hidden><h2 id="city" style="margin:0"></h2><p class="sub" id="cityinfo" style="margin-bottom:8px"></p>
 <table><thead><tr><th data-t>Use</th><th data-t>Dataset</th><th data-t>If left out</th><th data-t>Your file</th></tr></thead><tbody id="rows"></tbody></table>
 <div class="row" style="margin-top:14px"><button id="go" data-t>Proceed</button><small data-t>Builds the city, updates the dashboard and checks its structure against Lüneburg.</small></div></div>
@@ -301,8 +308,11 @@ const DE={
 "Uploading…":"Wird hochgeladen…","Name column:":"Spalte mit dem Namen:","Ready":"Bereit","is live.":"ist aktiv.","structure checks passed.":"Strukturprüfungen bestanden.","Left out:":"Weggelassen:","Loading it…":"Wird geladen…","Open the dashboard":"Dashboard öffnen",
 "Looking for datasets in":"Suche Datensätze für","Searching…":"Suche läuft…","Which one?":"Welche?","No municipality found for":"Keine Gemeinde gefunden für","Check the spelling, or use the 8-digit municipality key.":"Prüfe die Schreibweise oder nutze den 8-stelligen Gemeindeschlüssel.",
 "Choose the column holding the district name.":"Wähle die Spalte mit dem Stadtteilnamen.","Building":"Baue","Still working":"Läuft noch",
-"Enter a municipality":"Gib eine Gemeinde ein","The search service did not answer. Try again in a moment.":"Der Suchdienst antwortet nicht. Versuche es gleich noch einmal.","The build stopped. See the log above.":"Der Bau wurde abgebrochen. Details stehen im Protokoll.",
-"Could not check this municipality. If the log says OpenStreetMap is not answering, try again in a few minutes.":"Diese Gemeinde konnte nicht geprüft werden. Falls laut Protokoll OpenStreetMap nicht antwortet, versuche es in ein paar Minuten noch einmal.",
+"Enter a municipality":"Gib eine Gemeinde ein","The search service did not answer. Try again in a moment.":"Der Suchdienst antwortet nicht. Versuche es gleich noch einmal.","The build stopped. See the log below.":"Der Bau wurde abgebrochen. Details stehen im Protokoll.",
+"Could not check this municipality. See the log below.":"Diese Gemeinde konnte nicht geprüft werden. Details stehen im Protokoll.",
+"OpenStreetMap is not answering at the moment. Try again in a few minutes.":"OpenStreetMap antwortet gerade nicht. Versuche es in ein paar Minuten noch einmal.",
+"Python packages are missing. Open a terminal in the project folder, run this command once and try again:":"Es fehlen Python-Pakete. Öffne ein Terminal im Projektordner, führe diesen Befehl einmal aus und versuche es dann erneut:",
+"Please note for":"Bitte beachten für",
 "Zensus 2022 (100 m grid)":"Zensus 2022 (100-m-Gitter)","District boundaries":"Stadtteilgrenzen","Amenities and walking network":"Versorgung und Fußwegenetz","Buildings":"Gebäude","Land use":"Landnutzung","Nature and landscape protection":"Natur- und Landschaftsschutz"};
 const DEU=new URLSearchParams(location.search).get("lang")==="de",tr=s=>DEU&&DE[s]||s;
 if(DEU){document.documentElement.lang="de";document.title=tr(document.title);document.querySelectorAll("[data-t]").forEach(e=>e.textContent=tr(e.textContent));const q=document.getElementById("q");q.placeholder=tr(q.placeholder);q.setAttribute("aria-label",tr("Municipality"))}
@@ -312,7 +322,8 @@ const $=i=>document.getElementById(i);let found=null,files={},dField="";
 const api=(p,b)=>fetch(p,b?{method:"POST",headers:H,body:JSON.stringify(b)}:{headers:H}).then(r=>r.json());
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const LABEL={found:"Found",fallback:"Fallback",missing:"Not found",unknown:"Not checked"};
-async function cities(){const r=await api("/api/cities");$("active").textContent=r.active;
+async function cities(){const r=await api("/api/cities");$("active").textContent=r.active;const notes=r.checks?.[DEU?"de":"en"]??[];
+ $("notes").innerHTML=notes.length?`<div class="msg note"><b>${tr("Please note for")} ${esc(r.active)}:</b><ul>${notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul></div>`:"";
  $("saved").innerHTML=r.cities.length?`<small>${tr("Built already:")}</small> `+r.cities.map(c=>`<button class="ghost" data-slug="${esc(c.slug)}">${c.original?tr("Back to original")+" "+esc(c.name):esc(c.name)}</button>`).join(" "):"";
  document.querySelectorAll("[data-slug]").forEach(b=>b.onclick=async()=>{await api("/api/activate",{slug:b.dataset.slug});watch(tr("Switching city"))})}
 function render(d){found=d;files={};dField="";$("review").hidden=false;$("city").textContent=d.name;$("cityinfo").textContent=`${d.state} · ${tr("municipality key")} ${d.ags}`;
@@ -330,7 +341,7 @@ async function upload(i){const f=i.files[0];if(!f)return;const id=i.dataset.up,o
 async function watch(title){$("progress").hidden=false;$("ptitle").textContent=title;$("progress").scrollIntoView({behavior:"smooth",block:"start"});$("pmsg").innerHTML="";$("find").disabled=$("go").disabled=true;
  for(;;){await new Promise(r=>setTimeout(r,1200));const j=await api("/api/job");$("log").textContent=j.log.join("\n");$("log").scrollTop=1e6;
   if(j.state==="running")continue;$("find").disabled=$("go").disabled=false;
-  if(j.state==="error"){$("pmsg").innerHTML=`<div class="msg err">${esc(tr(j.error))}</div>`;break}
+  if(j.state==="error"){$("pmsg").innerHTML=`<div class="msg err">${esc(tr(j.error))}${j.command?`<pre>${esc(j.command)}</pre>`:""}</div>`;break}
   if(j.kind==="discover"){$("progress").hidden=true;render(j.result);break}
   const skipped=j.result.manifest?Object.entries(j.result.manifest.layers).filter(([,v])=>["missing","skipped"].includes(v.tier)).map(([k])=>k):[];
   $("pmsg").innerHTML=`<div class="msg good"><b>${esc(j.result.name)}</b> ${tr("is live.")} ${j.result.checks} ${tr("structure checks passed.")}${skipped.length?" "+tr("Left out:")+" "+esc(skipped.join(", "))+".":""} ${EMBED?tr("Loading it…"):`<a href="${APP}" target="_blank" rel="noreferrer">${tr("Open the dashboard")}</a>`}</div>`;
@@ -359,6 +370,8 @@ def main():
     a = ap.parse_args()
     APP_URL = a.app_url
     ThreadingHTTPServer.allow_reuse_address = False  # on Windows the default lets two copies share the port
+    if missing := missing_packages():
+        print(f"Python packages are missing ({', '.join(missing)}). Building a city needs them. Run once:\n    {install_command()}", flush=True)
     print(f"Open http://127.0.0.1:{a.port}  (Ctrl+C to stop)", flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()
 
