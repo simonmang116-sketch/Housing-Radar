@@ -2,7 +2,22 @@ import { city } from "@/lib/radar";
 import { describe, expect, it } from "vitest";
 import { evaluate, futureBlocks, type FutureBlock } from "@/lib/future";
 
-const base: FutureBlock = { id: "X|1|1", d: "Bockelsberg", ew: 100, living: 45, vac: 8, cover: 6, freeHa: 10, fnpHa: 0, resHa: 0, farmPct: 0, rg: null, exclPct: 0, excl: {}, g: { type: "Point", coordinates: [0, 0] } };
+const base: FutureBlock = {
+  id: "X|1|1",
+  d: "Bockelsberg",
+  ew: 100,
+  living: 45,
+  vac: 8,
+  cover: 6,
+  freeHa: 10,
+  fnpHa: 0,
+  resHa: 0,
+  farmPct: 0,
+  rg: null,
+  exclPct: 0,
+  excl: {},
+  g: { type: "Point", coordinates: [0, 0] },
+};
 const t = { living: 50, vacancy: 11, coverage: 10, onlyPlanned: false };
 
 describe.skipIf(city.name !== "Lüneburg")("future development screen", () => {
@@ -24,7 +39,9 @@ describe.skipIf(city.name !== "Lüneburg")("future development screen", () => {
   });
   it("loosening the sliders never removes a matching block", () => {
     const n = (x: typeof t) => futureBlocks.filter((b) => evaluate(b, x).pass).length;
-    expect(n({ living: 60, vacancy: 15, coverage: 20, onlyPlanned: false })).toBeGreaterThanOrEqual(n(t));
+    expect(n({ living: 60, vacancy: 15, coverage: 20, onlyPlanned: false })).toBeGreaterThanOrEqual(
+      n(t),
+    );
   });
 });
 
@@ -42,7 +59,9 @@ import { edgeBlocks, edgeSuggestions } from "@/lib/future";
 describe("city-edge suggestions", () => {
   const T = { living: 50, vacancy: 11, coverage: 10, onlyPlanned: false };
   // 3x3 tiles: only the centre tile is surrounded on all sides
-  const grid = [0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => ({ ...base, id: `D|${x}|${y}`, d: x === 0 ? "West" : "Rest" })));
+  const grid = [0, 1, 2].flatMap((x) =>
+    [0, 1, 2].map((y) => ({ ...base, id: `D|${x}|${y}`, d: x === 0 ? "West" : "Rest" })),
+  );
   it("treats only tiles with a missing neighbour as edge", () => {
     const e = edgeBlocks(grid);
     expect(e.has("D|1|1")).toBe(false);

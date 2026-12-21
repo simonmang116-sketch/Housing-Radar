@@ -5,11 +5,16 @@ const ref = { wohnflaecheProKopf: 45, leerstandsquote: 3.5, anteilAelter: 20, ef
 
 describe("recommendations", () => {
   it("suggests homeshare where many older people live in large houses", () => {
-    const ids = recommend({ wohnflaecheProKopf: 60, anteilAelter: 30, efhAnteil: 70, leerstandsquote: 3 }, ref).map((i) => i.id);
+    const ids = recommend(
+      { wohnflaecheProKopf: 60, anteilAelter: 30, efhAnteil: 70, leerstandsquote: 3 },
+      ref,
+    ).map((i) => i.id);
     expect(ids).toContain("wohnenFuerHilfe");
   });
   it("does not suggest homeshare where residents are young", () => {
-    const ids = recommend({ wohnflaecheProKopf: 60, anteilAelter: 10, efhAnteil: 70 }, ref).map((i) => i.id);
+    const ids = recommend({ wohnflaecheProKopf: 60, anteilAelter: 10, efhAnteil: 70 }, ref).map(
+      (i) => i.id,
+    );
     expect(ids).not.toContain("wohnenFuerHilfe");
   });
   it("gives different ideas for different places", () => {

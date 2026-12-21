@@ -5,8 +5,23 @@ import gitter from "@/data/gitter.json";
 import versorgung from "@/data/versorgung.json";
 import { t } from "@/lib/i18n";
 import {
-  blockOf, blockOwn, city, commercial, blockValueOf, cellOwn, cellValue, districtByName, geo, indicators, meets, scaleClass, value,
-  type Cell, type Condition, type District, type Indicator,
+  blockOf,
+  blockOwn,
+  city,
+  commercial,
+  blockValueOf,
+  cellOwn,
+  cellValue,
+  districtByName,
+  geo,
+  indicators,
+  meets,
+  scaleClass,
+  value,
+  type Cell,
+  type Condition,
+  type District,
+  type Indicator,
 } from "@/lib/radar";
 
 export type { AmenityKey } from "@/lib/radar";
@@ -56,7 +71,10 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
       if (cancelled || !el.current || mapRef.current) return;
       const Lf = (mod.default ?? mod) as typeof L;
       libRef.current = Lf;
-      const map = Lf.map(el.current, { zoomControl: true, attributionControl: true }).setView(city.center, 13);
+      const map = Lf.map(el.current, { zoomControl: true, attributionControl: true }).setView(
+        city.center,
+        13,
+      );
       Lf.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: `© OpenStreetMap-Mitwirkende · Daten: Zensus 2022, Destatis${city.officialBuildings ? "; ALKIS" : ""}`,
         maxZoom: 19,
@@ -89,7 +107,8 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
     const tx = t[lang];
     const loc = lang === "en" ? "en-GB" : "de-DE";
     const f1 = (x: number) => x.toLocaleString(loc, { maximumFractionDigits: 1 });
-    const label = (k: Condition["ind"]) => (lang === "en" ? indicators[k].labelEn : indicators[k].label);
+    const label = (k: Condition["ind"]) =>
+      lang === "en" ? indicators[k].labelEn : indicators[k].label;
 
     const combo = conditions.length > 1;
     const single = conditions[0]?.ind;
@@ -101,7 +120,8 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
 
     if (detail) {
       const grp = Lf.layerGroup();
-      const dLat = 0.00045, dLon = 0.00075;
+      const dLat = 0.00045,
+        dLon = 0.00075;
       for (const c of cells) {
         const b = blockOf(c);
         const shown = (k: Indicator) => (zoomed ? cellValue(c, k) : b ? blockValueOf(b, k) : null);
@@ -115,8 +135,10 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
           marks = res;
           const hit = res.filter((r) => r === true).length;
           if (hit === conditions.length) fill = color(5);
-          else if (hit === conditions.length - 1) { fill = color(2); opacity = 0.6; }
-          else continue;
+          else if (hit === conditions.length - 1) {
+            fill = color(2);
+            opacity = 0.6;
+          } else continue;
         } else {
           fill = color(scaleClass(own(single!), single!));
         }
@@ -126,14 +148,26 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
           const m = combo ? (marks[idx] ? "✔ " : marks[idx] === false ? "✘ " : "? ") : "";
           return `${m}${label(k)}: ${v != null ? f1(v) + (u ? " " + u : "") : tx.noData}${combo && own(k) == null && v != null ? ` <i>(${tx.districtValue})</i>` : ""}`;
         });
-        const head = zoomed || !b
-          ? `<b>${tx.cell} · ${c[9]}</b><br>${tx.cellRes}: ${c[2] ?? "–"}`
-          : `<b>${tx.block} · ${c[9]}</b><br>${tx.cellRes}: ${b[1]}<br>${tx.blockCells}: ${b[8]}`;
+        const head =
+          zoomed || !b
+            ? `<b>${tx.cell} · ${c[9]}</b><br>${tx.cellRes}: ${c[2] ?? "–"}`
+            : `<b>${tx.block} · ${c[9]}</b><br>${tx.cellRes}: ${b[1]}<br>${tx.blockCells}: ${b[8]}`;
         const coord = `${tx.coords}: ${c[1].toLocaleString(loc, { minimumFractionDigits: 5 })}° N, ${c[0].toLocaleString(loc, { minimumFractionDigits: 5 })}° E`;
-        Lf.rectangle([[c[1] - dLat, c[0] - dLon], [c[1] + dLat, c[0] + dLon]], {
-          stroke: false, fillColor: fill, fillOpacity: opacity,
-        })
-          .bindTooltip(`${head}<br>${rows.join("<br>")}<br><span style="opacity:.7">${coord}</span>`, { sticky: true })
+        Lf.rectangle(
+          [
+            [c[1] - dLat, c[0] - dLon],
+            [c[1] + dLat, c[0] + dLon],
+          ],
+          {
+            stroke: false,
+            fillColor: fill,
+            fillOpacity: opacity,
+          },
+        )
+          .bindTooltip(
+            `${head}<br>${rows.join("<br>")}<br><span style="opacity:.7">${coord}</span>`,
+            { sticky: true },
+          )
           .on("click", () => onSelectRef.current(c[9]))
           .addTo(grp);
       }
@@ -150,7 +184,9 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
           color: isSel ? primary : fg,
           weight: isSel ? 3.5 : 1,
           opacity: isSel ? 1 : 0.6,
-          fillColor: single ? color(scaleClass(value(d as District, single), single)) : "transparent",
+          fillColor: single
+            ? color(scaleClass(value(d as District, single), single))
+            : "transparent",
           fillOpacity: detail ? 0 : 0.8,
         };
       },
@@ -170,16 +206,28 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
       if (!amenities[k]) return;
       for (const [lon, lat] of points[k]) {
         Lf.circleMarker([lat, lon], {
-          radius: k === "pt" ? 3 : 5, color: fg, weight: 1, fillColor: AMENITY_COLOR[k](), fillOpacity: 1,
-        }).bindTooltip(`${(lang === "en" ? iconEn : icon)[k]} · ${tx.amenity[k]}`).addTo(pg);
+          radius: k === "pt" ? 3 : 5,
+          color: fg,
+          weight: 1,
+          fillColor: AMENITY_COLOR[k](),
+          fillOpacity: 1,
+        })
+          .bindTooltip(`${(lang === "en" ? iconEn : icon)[k]} · ${tx.amenity[k]}`)
+          .addTo(pg);
       }
     });
     if (conditions.some((c) => c.ind === "gewerbeLeerstand")) {
       for (const [name, lon, lat, objs, vac, risk] of commercial) {
         const n = vac + risk;
         Lf.circleMarker([lat, lon], {
-          radius: n ? 5 + n * 2 : 3, color: fg, weight: 1.5, fillColor: n ? primary : cssVar("--card"), fillOpacity: n ? 0.9 : 1,
-        }).bindTooltip(`<b>${name}</b><br>${tx.commercialTip(objs, vac, risk)}`).addTo(pg);
+          radius: n ? 5 + n * 2 : 3,
+          color: fg,
+          weight: 1.5,
+          fillColor: n ? primary : cssVar("--card"),
+          fillOpacity: n ? 0.9 : 1,
+        })
+          .bindTooltip(`<b>${name}</b><br>${tx.commercialTip(objs, vac, risk)}`)
+          .addTo(pg);
       }
     }
     pg.addTo(map);
@@ -188,7 +236,13 @@ export function RadarMap({ lang, conditions, showGrid, amenities, selected, onSe
 
   return (
     <div className="relative h-full w-full">
-      <div ref={el} className="h-full w-full" aria-label={lang === "en" ? `Map of ${city.name} districts` : `Karte der Stadtteile von ${city.name}`} />
+      <div
+        ref={el}
+        className="h-full w-full"
+        aria-label={
+          lang === "en" ? `Map of ${city.name} districts` : `Karte der Stadtteile von ${city.name}`
+        }
+      />
       {unit && (
         <div className="pointer-events-none absolute right-2 top-2 z-[400] rounded-sm border bg-card/95 px-2 py-1 font-mono text-xs">
           {unit === "block" ? t[lang].showingBlock : t[lang].showingCell}
