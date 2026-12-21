@@ -34,6 +34,3 @@ dist-ssr
 # Built cities and uploads (may hold private files)
 /data/
 __pycache__/
-
-# Python
-__pycache__/
