@@ -113,9 +113,18 @@ def build_error(code, otherwise):
         set_job(state="error", error=otherwise)
 
 
-def worker_discover(query):
+def municipality_args(body):
+    """Builder options for the chosen municipality, or None. The page says which kind of number it sends:
+    OSM ids and municipality keys can both have 7 or 8 digits, so the number alone does not tell."""
+    for field, flag, pattern in (("osmId", "--osm-id", r"\d+"), ("ags", "--ags", r"\d{7,8}")):
+        value = str(body.get(field) or "")
+        if value:
+            return [flag, value] if re.fullmatch(pattern, value) else None
+    return None
+
+
+def worker_discover(arg):
     try:
-        arg = ["--ags", query] if re.fullmatch(r"\d{7,8}", query) else ["--osm-id", query]
         code, res = run([sys.executable, str(BUILD), *arg, "--discover"])
         if code or not res:
             build_error(code, "Could not check this municipality. See the log below.")
@@ -144,9 +153,9 @@ def activate(folder):
 
 def worker_build(body):
     try:
-        ags, name = body["ags"], body["name"]
+        name = body["name"]
         folder = CITIES / slugify(name)
-        cmd = [sys.executable, str(BUILD), "--ags", ags, "--out", str(folder)]
+        cmd = [sys.executable, str(BUILD), *municipality_args(body), "--out", str(folder)]
         skip = [s for s in body.get("skip", []) if re.fullmatch(r"[a-z]+", s)]
         if skip:
             cmd += ["--skip", ",".join(skip)]
@@ -239,17 +248,19 @@ class Handler(BaseHTTPRequestHandler):
             if not q:
                 return self.send(400, {"error": "Enter a municipality"})
             if re.fullmatch(r"\d{7,8}", q):
-                return self.send(200, {"places": [dict(osmId=q, name=q, area="municipality key")]})
+                return self.send(200, {"places": [dict(ags=q, name=q, area="municipality key")]})
             try:
                 return self.send(200, {"places": search_places(q)})
             except Exception:  # noqa: BLE001
                 return self.send(502, {"error": "The search service did not answer. Try again in a moment."})
         if self.path == "/api/discover":
-            q = str(body.get("query", "")).strip()
-            if not q:
+            arg = municipality_args(body)
+            if not arg:
                 return self.send(400, {"error": "Enter a municipality"})
-            return self.send(200, {"started": start("discover", worker_discover, q)})
+            return self.send(200, {"started": start("discover", worker_discover, arg)})
         if self.path == "/api/build":
+            if not municipality_args(body):
+                return self.send(400, {"error": "Enter a municipality"})
             return self.send(200, {"started": start("build", worker_build, body)})
         if self.path == "/api/activate":
             slug = str(body.get("slug", ""))
@@ -346,17 +357,17 @@ async function watch(title){$("progress").hidden=false;$("ptitle").textContent=t
   const skipped=j.result.manifest?Object.entries(j.result.manifest.layers).filter(([,v])=>["missing","skipped"].includes(v.tier)).map(([k])=>k):[];
   $("pmsg").innerHTML=`<div class="msg good"><b>${esc(j.result.name)}</b> ${tr("is live.")} ${j.result.checks} ${tr("structure checks passed.")}${skipped.length?" "+tr("Left out:")+" "+esc(skipped.join(", "))+".":""} ${EMBED?tr("Loading it…"):`<a href="${APP}" target="_blank" rel="noreferrer">${tr("Open the dashboard")}</a>`}</div>`;
   $("review").hidden=true;cities();if(EMBED)setTimeout(()=>parent.postMessage("city-installed","*"),1500);break}}
-async function pick(id,name){$("places").innerHTML="";$("review").hidden=true;const r=await api("/api/discover",{query:String(id)});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(tr(r.error))}</div>`;return}watch(tr("Looking for datasets in")+" "+name)}
+async function pick(p){$("places").innerHTML="";$("review").hidden=true;const r=await api("/api/discover",{osmId:p.osmId,ags:p.ags});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(tr(r.error))}</div>`;return}watch(tr("Looking for datasets in")+" "+p.name)}
 $("find").onclick=async()=>{const q=$("q").value.trim();if(!q)return;$("review").hidden=true;$("places").innerHTML=`<small>${tr("Searching…")}</small>`;
  const r=await api("/api/search",{query:q});if(r.error){$("places").innerHTML=`<div class="msg err">${esc(tr(r.error))}</div>`;return}
  if(!r.places.length){$("places").innerHTML=`<div class="msg err">${tr("No municipality found for")} "${esc(q)}". ${tr("Check the spelling, or use the 8-digit municipality key.")}</div>`;return}
- if(r.places.length===1){pick(r.places[0].osmId,r.places[0].name);return}
+ if(r.places.length===1){pick(r.places[0]);return}
  $("places").innerHTML=`<small>${tr("Which one?")}</small> `+r.places.map((p,i)=>`<button class="ghost" data-i="${i}">${esc(p.name)} <small>${esc(p.area)}</small></button>`).join(" ");
- document.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const p=r.places[+b.dataset.i];pick(p.osmId,p.name)})};
+ document.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>pick(r.places[+b.dataset.i]))};
 $("q").onkeydown=e=>{if(e.key==="Enter")$("find").click()};
 $("go").onclick=async()=>{const skip=[...document.querySelectorAll("[data-id]")].filter(b=>!b.checked&&!b.disabled).map(b=>b.dataset.id);
  if(files.districts&&!dField){alert(tr("Choose the column holding the district name."));return}
- await api("/api/build",{ags:found.ags,name:found.name,skip,files,districtField:dField});watch(tr("Building")+" "+found.name)};
+ await api("/api/build",{osmId:found.osmId,ags:found.ags,name:found.name,skip,files,districtField:dField});watch(tr("Building")+" "+found.name)};
 cities();
 api("/api/job").then(j=>{if(j.state==="running")watch(tr("Still working"))});
 </script></body></html>"""

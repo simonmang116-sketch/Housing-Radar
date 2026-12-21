@@ -1290,7 +1290,7 @@ def discover(m, args):
                     "Planned housing land on the map, its legend entry and filter", upload=True))
     rows.append(row("commercial", "Commercial vacancy", "missing", "Local data only, never public", "Upload a table with columns Straße and Objektstatus",
                     "Commercial vacancy layer and its analysis", upload=True))
-    print("@@RESULT " + json.dumps(dict(name=m["name"], ags=m["ags"], state=STATES.get(m["state"]), datasets=rows), ensure_ascii=False), flush=True)
+    print("@@RESULT " + json.dumps(dict(name=m["name"], osmId=m["osm_id"], ags=m["ags"], state=STATES.get(m["state"]), datasets=rows), ensure_ascii=False), flush=True)
 
 
 def main():
